@@ -13,7 +13,12 @@ public sealed class Configuration : BasePluginConfiguration
 {
     public bool EnableOneTouch { get; set; } = true;
     public bool EnableToonTales { get; set; } = true;
-    public bool HasEnabledProvider() => EnableOneTouch || EnableToonTales || EnableIptv;
+    public string StremioAddonUrls { get; set; } = "";
+    public bool HasEnabledProvider() => EnableOneTouch || EnableToonTales || EnableIptv || GetStremioAddons().Length > 0;
+
+    internal Uri[] GetStremioAddons() => StremioAddonUrls
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(StremioProvider.Manifest).OfType<Uri>().Distinct().Take(8).ToArray();
     public bool EnableIptv { get; set; }
     public string PlaylistUrl { get; set; } = "";
     public string SavedSearches { get; set; } = "";

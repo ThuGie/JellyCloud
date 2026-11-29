@@ -57,6 +57,10 @@
         <form class="jc-form" id="jc-config">
             <label class="jc-check"><input name="oneTouch" type="checkbox">Enable OneTouchTV</label>
             <label class="jc-check"><input name="toonTales" type="checkbox">Enable ToonTales</label>
+            <label class="jc-field">Stremio add-on manifests
+                <textarea name="stremio" rows="3" maxlength="16000" placeholder="https://example.org/manifest.json"></textarea>
+                <small>One public HTTPS manifest URL per line. Add-ons with playable HTTP video appear in the Stremio Add-ons folder.</small>
+            </label>
             <details>
             <summary>Optional live TV playlist</summary>
             <label class="jc-check"><input name="enabled" type="checkbox">Enable IPTV Player</label>
@@ -180,6 +184,7 @@
             form.elements.toonTales.checked = config.EnableToonTales;
             form.elements.enabled.checked = config.EnableIptv;
             form.elements.playlist.value = config.PlaylistUrl || '';
+            form.elements.stremio.value = config.StremioAddonUrls || '';
             form.elements.saved.value = config.SavedSearches || '';
             saveSettings.disabled = false;
         } catch {
@@ -198,6 +203,18 @@
                 return;
             }
         }
+        const manifests = form.elements.stremio.value.split('\n').map((line) => line.trim()).filter(Boolean);
+        try {
+            if (manifests.length > 8 || manifests.some((line) => {
+                const uri = new URL(line);
+                return uri.protocol !== 'https:' || uri.username || uri.password || uri.port ||
+                    uri.search || uri.hash || !uri.pathname.endsWith('/manifest.json');
+            })) throw new Error();
+        } catch {
+            say('Enter up to eight public HTTPS URLs ending in /manifest.json.');
+            form.elements.stremio.focus();
+            return;
+        }
         const searches = form.elements.saved.value.split('\n').map((line) => line.trim()).filter(Boolean);
         if (searches.length > 20 || searches.some((line) => line.length > 100)) {
             say('Use up to 20 saved searches with up to 100 characters each.');
@@ -208,7 +225,7 @@
         saveSearch.disabled = true;
         try {
             await ApiClient.updatePluginConfiguration(id, {
-                EnableOneTouch: form.elements.oneTouch.checked, EnableToonTales: form.elements.toonTales.checked, EnableIptv: form.elements.enabled.checked, PlaylistUrl: playlist, SavedSearches: searches.join('\n')
+                EnableOneTouch: form.elements.oneTouch.checked, EnableToonTales: form.elements.toonTales.checked, EnableIptv: form.elements.enabled.checked, PlaylistUrl: playlist, StremioAddonUrls: manifests.join('\n'), SavedSearches: searches.join('\n')
             });
             say('Settings saved.');
         } catch {

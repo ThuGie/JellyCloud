@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using MediaBrowser.Common;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.MediaEncoding;
@@ -15,7 +17,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
 {
     public string Name => "JellyCloud";
     public string Description => "Browse Cloudstream providers available in Jellyfin.";
-    public string DataVersion => "3";
+    public string DataVersion => "5";
     public string HomePageUrl => "https://github.com/phisher98/cloudstream-extensions-phisher";
     public ChannelParentalRating ParentalRating => ChannelParentalRating.Adult;
 
@@ -24,7 +26,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
     public string GetCacheKey(string? userId)
     {
         var config = Plugin.Current?.Configuration;
-        return PlaylistProvider.Key($"{config?.EnableOneTouch}|{config?.EnableToonTales}|{config?.EnableIptv}|{config?.PlaylistUrl}|{config?.SavedSearches}");
+        return PlaylistProvider.Key($"{config?.EnableOneTouch}|{config?.EnableToonTales}|{config?.EnableIptv}|{config?.PlaylistUrl}|{config?.SavedSearches}|{config?.StremioAddonUrls}");
     }
 
     public InternalChannelFeatures GetChannelFeatures() => new()
@@ -43,6 +45,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
         if (config is null || !config.HasEnabledProvider())
             return new ChannelItemResult { Items = [], TotalRecordCount = 0 };
 
+        var addons = config.GetStremioAddons();
         var searches = config.SavedSearches.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(value => value.Length <= 100).Distinct(StringComparer.OrdinalIgnoreCase).Take(20).ToArray();
         IEnumerable<ChannelItemInfo> items;
@@ -52,6 +55,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
             if (config.EnableOneTouch) root.Add(Folder("ott", "OneTouchTV · Movies & Series"));
             if (config.EnableToonTales) root.Add(Folder("toon", "ToonTales · Cartoons"));
             if (config.EnableIptv) root.Add(Folder("provider", "IPTV Player"));
+            if (addons.Length > 0) root.Add(Folder("stremio", "Stremio Add-ons"));
             root.AddRange(searches.Select(value => Folder("search-" + PlaylistProvider.Key(value), value)));
             items = root;
         }
@@ -68,6 +72,29 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
                         IndexNumber = int.TryParse(episode.Number, out var number) ? number : null
                     })
                 : [];
+        }
+        else if (query.FolderId == "stremio")
+        {
+            var catalogs = addons.Select(addon => TryProviderItems("Stremio Add-on", async () =>
+                (await StremioProvider.GetCatalogsAsync(addon, cancellationToken)).Where(catalog => catalog.CanBrowse)
+                    .Select(catalog => Folder(AddonRef("st-cat", addon, catalog.Type, catalog.Id), catalog.Name)).ToArray(),
+                cancellationToken));
+            items = (await Task.WhenAll(catalogs)).SelectMany(results => results);
+        }
+        else if (TryAddonRef(query.FolderId, "st-cat", addons, out var origin, out var kind, out var catalogId))
+        {
+            items = (await StremioProvider.BrowseAsync(origin, kind, catalogId, cancellationToken))
+                .Select(title => AddonItem(origin, title));
+        }
+        else if (TryAddonRef(query.FolderId, "st-show", addons, out var showOrigin, out _, out var showId))
+        {
+            items = (await StremioProvider.EpisodesAsync(showOrigin, showId, cancellationToken)).Select(episode =>
+                new ChannelItemInfo
+                {
+                    Id = AddonRef("st-play", showOrigin, "series", episode.Id), Name = episode.Name,
+                    Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video, ContentType = ChannelMediaContentType.Episode,
+                    IndexNumber = episode.Number, ParentIndexNumber = episode.Season
+                });
         }
         else if (query.FolderId == "toon")
         {
@@ -93,12 +120,24 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
                 providers.Add(TryProviderItems("OneTouchTV", () => OneTouchItems(term, cancellationToken), cancellationToken));
             if (config.EnableToonTales && term is not null)
                 providers.Add(TryProviderItems("ToonTales", async () =>
-                    (await ToonTalesProvider.SearchAsync(term, cancellationToken)).Select(ToonItem).ToArray(), cancellationToken));
+                    ToonTalesProvider.Collections.Where(collection => collection.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
+                        .Select(collection => Folder("toon-series:" + collection.Slug, collection.Name))
+                        .Concat((await ToonTalesProvider.SearchAsync(term, cancellationToken)).Select(ToonItem)).ToArray(), cancellationToken));
             if (config.EnableIptv && term is not null)
                 providers.Add(TryProviderItems("IPTV Player", async () =>
                     (await PlaylistProvider.GetAsync(config.PlaylistUrl, cancellationToken))
                         .Where(station => station.Name.Contains(term, StringComparison.OrdinalIgnoreCase)).Select(StationItem).ToArray(),
                     cancellationToken));
+
+            if (term is not null)
+            {
+                foreach (var addon in addons)
+                {
+                    providers.Add(TryProviderItems("Stremio Add-on", async () =>
+                        (await StremioProvider.SearchAsync(addon, term, cancellationToken))
+                            .Select(title => AddonItem(addon, title)).ToArray(), cancellationToken));
+                }
+            }
 
             items = (await Task.WhenAll(providers)).SelectMany(matches => matches)
                 .OrderBy(item => !item.Name.StartsWith(term ?? "", StringComparison.OrdinalIgnoreCase))
@@ -134,6 +173,13 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
 
         try
         {
+            if (id.StartsWith("ott-movie:", StringComparison.Ordinal))
+            {
+                if (!config.EnableOneTouch) return [];
+                var movie = (await OneTouchProvider.EpisodesAsync(id[10..], cancellationToken)).FirstOrDefault();
+                return movie is null ? []
+                    : await ProbeVideoAsync(await OneTouchProvider.GetMediaAsync(movie.ShowId, movie.PlayId, cancellationToken), cancellationToken);
+            }
             if (id.StartsWith("ott-play:", StringComparison.Ordinal))
             {
                 var parts = id.Split(':');
@@ -144,6 +190,15 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
                 return config.EnableToonTales
                     ? await ProbeVideoAsync(await ToonTalesProvider.GetMediaAsync(id[10..], cancellationToken), cancellationToken) : [];
 
+            var addons = config.GetStremioAddons();
+            if (TryAddonRef(id, "st-play", addons, out var origin, out var kind, out var videoId))
+            {
+                var probes = new[] { origin }.Concat(addons.Where(addon => addon != origin))
+                    .Select(addon => ReadAddonStreams(addon, kind, videoId, cancellationToken));
+                var results = (await Task.WhenAll(probes)).SelectMany(result => result).DistinctBy(source => source.Id).ToArray();
+                return await ProbeVideoAsync(results, cancellationToken);
+            }
+
             if (!config.EnableIptv) return [];
             var station = (await PlaylistProvider.GetAsync(config.PlaylistUrl, cancellationToken))
                 .FirstOrDefault(item => item.Id == id);
@@ -151,7 +206,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
 
             return [new MediaSourceInfo
             {
-                Id = id, Name = "IPTV Player", Path = station.Url.AbsoluteUri,
+                Id = MediaSourceId(id), Name = "IPTV Player", Path = station.Url.AbsoluteUri,
                 Protocol = MediaProtocol.Http, IsRemote = true, IsInfiniteStream = true,
                 SupportsDirectPlay = station.Headers.Count == 0, SupportsDirectStream = true,
                 SupportsTranscoding = true, RequiredHttpHeaders = station.Headers,
@@ -161,6 +216,49 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
         catch (Exception error) when (IsProviderError(error, cancellationToken))
         {
             logger.LogWarning("JellyCloud could not load playback information ({ErrorType}).", error.GetType().Name);
+            return [];
+        }
+    }
+
+    internal static string MediaSourceId(string identity) =>
+        new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(identity)).AsSpan(0, 16)).ToString("N");
+
+    private static string AddonRef(string prefix, Uri addon, string type, string id) =>
+        $"{prefix}|{PlaylistProvider.Key(addon.AbsoluteUri)}|{type}|{id}";
+
+    private static bool TryAddonRef(string value, string prefix, Uri[] addons, out Uri origin, out string type, out string id)
+    {
+        var parts = value.Split('|', 4);
+        var match = parts.Length == 4 && parts[0] == prefix
+            ? addons.FirstOrDefault(addon => PlaylistProvider.Key(addon.AbsoluteUri) == parts[1]) : null;
+        origin = match!;
+        type = match is not null ? parts[2] : "";
+        id = match is not null ? parts[3] : "";
+        return match is not null;
+    }
+
+    private static ChannelItemInfo AddonItem(Uri addon, AddonTitle title)
+    {
+        var item = title.Type == "series"
+            ? Folder(AddonRef("st-show", addon, title.Type, title.Id), title.Name)
+            : new ChannelItemInfo
+            {
+                Id = AddonRef("st-play", addon, title.Type, title.Id), Name = title.Name,
+                Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video, ContentType = ChannelMediaContentType.Movie
+            };
+        if (Uri.TryCreate(title.Poster, UriKind.Absolute, out var image) && image.Scheme == "https")
+            item.ImageUrl = image.AbsoluteUri;
+        if (int.TryParse(title.Year, out var year)) item.ProductionYear = year;
+        return item;
+    }
+
+    private async Task<MediaSourceInfo[]> ReadAddonStreams(Uri addon, string type, string id, CancellationToken ct)
+    {
+        try { return await StremioProvider.StreamsAsync(addon, type, id, ct); }
+        catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.NotFound) { return []; }
+        catch (Exception error) when (IsProviderError(error, ct))
+        {
+            logger.LogWarning("JellyCloud could not read Stremio streams ({ErrorType}).", error.GetType().Name);
             return [];
         }
     }
@@ -200,10 +298,16 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
     private static async Task<ChannelItemInfo[]> OneTouchItems(string? term, CancellationToken ct) =>
         (await OneTouchProvider.BrowseAsync(term, ct)).Select(title =>
         {
-            var folder = Folder("ott-show-" + title.Id, title.Name);
-            folder.ImageUrl = title.Image;
-            folder.ProductionYear = title.Year;
-            return folder;
+            var item = string.Equals(title.Kind, "movie", StringComparison.OrdinalIgnoreCase)
+                ? new ChannelItemInfo
+                {
+                    Id = "ott-movie:" + title.Id, Name = title.Name,
+                    Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video, ContentType = ChannelMediaContentType.Movie
+                }
+                : Folder("ott-show-" + title.Id, title.Name);
+            item.ImageUrl = title.Image;
+            item.ProductionYear = title.Year;
+            return item;
         }).ToArray();
 
     private async Task<ChannelItemInfo[]> TryProviderItems(string name, Func<Task<ChannelItemInfo[]>> load, CancellationToken ct)

@@ -47,10 +47,10 @@ internal static partial class ToonTalesProvider
 
             return [new MediaSourceInfo
             {
-                Id = "toon-play:" + slug, Name = "ToonTales",
+                Id = CloudChannel.MediaSourceId("toon-play:" + slug), Name = "ToonTales",
                 Path = media.AbsoluteUri, Protocol = MediaProtocol.Http, IsRemote = true,
                 Container = extension == ".mp4" ? "mp4" : "hls",
-                SupportsDirectPlay = true, SupportsDirectStream = true, SupportsTranscoding = true
+                SupportsDirectPlay = false, SupportsDirectStream = false, SupportsTranscoding = true
             }];
         }
 

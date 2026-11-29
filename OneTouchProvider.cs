@@ -71,7 +71,7 @@ internal sealed partial class OneTouchProvider
                 || Text(item, "type")?.Equals("hls", StringComparison.OrdinalIgnoreCase) == true;
             return new MediaSourceInfo
             {
-                Id = $"ott-{showId}-{playId}-{index}", Name = string.Join(" · ", new[] { "OneTouchTV", Text(item, "name"), Text(item, "quality") }.Where(value => !string.IsNullOrWhiteSpace(value)).Distinct()),
+                Id = CloudChannel.MediaSourceId($"ott-{showId}-{playId}-{index}"), Name = string.Join(" · ", new[] { "OneTouchTV", Text(item, "name"), Text(item, "quality") }.Where(value => !string.IsNullOrWhiteSpace(value)).Distinct()),
                 Path = url.AbsoluteUri, Protocol = MediaProtocol.Http, IsRemote = true,
                 Container = hls ? "hls" : "mp4", SupportsDirectPlay = headers.Count == 0,
                 SupportsDirectStream = true, SupportsTranscoding = true, RequiredHttpHeaders = headers

@@ -1,0 +1,1 @@
+{"id":"org.jellycloud.test","version":"1.0.0","name":"JellyCloud test catalog","resources":["catalog","stream"],"types":["movie"],"catalogs":[{"type":"movie","id":"demo","name":"JellyCloud test catalog"}]}

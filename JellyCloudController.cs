@@ -36,7 +36,7 @@ public sealed class JellyCloudController : ControllerBase
                 description = entry.TryGetProperty("description", out var description) ? description.GetString() : null,
                 language = entry.TryGetProperty("language", out var language) ? language.GetString() : null,
                 version = entry.GetProperty("version").GetInt32(),
-                native = entry.GetProperty("internalName").GetString() is "IPTVPlayer" or "OneTouchTV" or "ToonTales"
+                native = entry.GetProperty("internalName").GetString() is "IPTVPlayer" or "OneTouchTV" or "ToonTales" or "StremioAddon"
             }));
         }
         catch (Exception error) when (IsUpstreamError(error, cancellationToken))
@@ -98,11 +98,19 @@ public sealed class JellyCloudController : ControllerBase
                     .Where(value => !string.IsNullOrEmpty(value))), "OneTouchTV")), cancellationToken));
         if (config.EnableToonTales)
             providers.Add(TrySearch(async () => (await ToonTalesProvider.SearchAsync(term, cancellationToken))
-                .Select(title => new TitleMatch(title.Name, "Cartoon", "ToonTales")), cancellationToken));
+                .Select(title => new TitleMatch(title.Name, "Cartoon", "ToonTales"))
+                .Concat(ToonTalesProvider.Collections
+                    .Where(collection => collection.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
+                    .Select(collection => new TitleMatch(collection.Name, "Cartoon collection", "ToonTales"))), cancellationToken));
         if (config.EnableIptv)
             providers.Add(TrySearch(async () => (await PlaylistProvider.GetAsync(config.PlaylistUrl, cancellationToken))
                 .Where(station => station.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
                 .Select(station => new TitleMatch(station.Name, station.Group, "IPTV Player")), cancellationToken));
+
+        foreach (var addon in config.GetStremioAddons())
+            providers.Add(TrySearch(async () => (await StremioProvider.SearchAsync(addon, term, cancellationToken))
+                .Select(title => new TitleMatch(title.Name, title.Type + (title.Year is null ? "" : " · " + title.Year), "Stremio Add-on")),
+                cancellationToken));
 
         var results = await Task.WhenAll(providers);
         if (results.All(result => result is null))
