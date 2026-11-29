@@ -6,7 +6,11 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $env:JELLYCLOUD_TEST_TOKEN) { throw 'Set JELLYCLOUD_TEST_TOKEN to an administrator session token.' }
 $base = $ServerUrl.AbsoluteUri.TrimEnd('/')
-$headers = @{ 'X-Emby-Token' = $env:JELLYCLOUD_TEST_TOKEN }
+if ($env:JELLYCLOUD_TEST_TOKEN -notmatch '^[a-zA-Z0-9_-]+$') { throw 'Invalid Jellyfin session token format.' }
+$headers = @{
+    Authorization = 'MediaBrowser Client="JellyCloudSmoke", Device="Smoke test", DeviceId="jellycloud-smoke", Version="1.0", Token="' +
+        $env:JELLYCLOUD_TEST_TOKEN + '"'
+}
 $catalog = Invoke-RestMethod "$base/JellyCloud/Catalog" -Headers $headers -TimeoutSec 30
 $native = @($catalog | Where-Object native)
 $unported = @($catalog | Where-Object { -not $_.native } | Sort-Object name)
