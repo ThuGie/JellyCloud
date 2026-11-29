@@ -1,0 +1,11 @@
+[
+  {
+    "guid": "35df82a7-a15b-422c-8893-e631254c3b11",
+    "name": "JellyCloud",
+    "description": "Browse native Cloudstream provider ports and inspect Phisher extension packages in Jellyfin.",
+    "overview": "Cloudstream provider browsing and package inspection",
+    "owner": "ThuGie",
+    "category": "Channels",
+    "versions": []
+  }
+]

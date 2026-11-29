@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>JellyCloud</title></head>
+<body>
+<div id="jellyCloudPage" data-role="page" class="page type-interior pluginConfigurationPage">
+<style>
+    #jellyCloudPage { background-color: #10191f; --jc-accent: #a6e8f7; --jc-surface: #172129; --jc-ink: #f1f6fa; --jc-muted: #b4c8d2; --jc-line: #415766; }
+    #jellyCloudPage .jc { max-width: 68rem; margin: 0 auto; padding: 1rem clamp(1rem, 4vw, 3rem) 4rem; color: var(--jc-ink); color-scheme: dark; font-family: var(--jf-font-family, system-ui, sans-serif); }
+    #jellyCloudPage .jc h1 { font-size: clamp(2.3rem, 5vw, 3.8rem); letter-spacing: -.035em; line-height: 1.06; margin: 1rem 0 .5rem; font-weight: 650; }
+    #jellyCloudPage .jc h2 { font-size: 1.4rem; margin: 0 0 .5rem; }
+    #jellyCloudPage .jc p { max-width: 68ch; margin: 0 0 1rem; color: var(--jc-muted); line-height: 1.55; }
+    #jellyCloudPage .jc-nav { display: flex; flex-wrap: wrap; gap: .35rem 1.35rem; border-bottom: 1px solid var(--jc-line); margin: 1.7rem 0; }
+    #jellyCloudPage button { font: inherit; color: inherit; cursor: pointer; }
+    #jellyCloudPage .jc-nav button { background: transparent; border: 0; border-bottom: 2px solid transparent; padding: .65rem .2rem; }
+    #jellyCloudPage .jc-nav button[aria-pressed=true] { color: var(--jc-accent); border-bottom-color: var(--jc-accent); }
+    #jellyCloudPage .jc-panel { padding: 1rem; padding: clamp(1rem, 4vw, 2rem); background: var(--jc-surface); border: 1px solid var(--jc-line); border-radius: 12px; }
+    #jellyCloudPage .jc-form { display: grid; gap: 1.25rem; }
+    #jellyCloudPage .jc-check { display: flex; gap: .65rem; align-items: center; min-height: 2.75rem; }
+    #jellyCloudPage .jc-check input { accent-color: var(--jc-accent); inline-size: 1.15rem; block-size: 1.15rem; }
+    #jellyCloudPage .jc-field { display: grid; gap: .5rem; min-width: 0; }
+    #jellyCloudPage .jc-field small { color: var(--jc-muted); }
+    #jellyCloudPage input:not([type=checkbox]), #jellyCloudPage textarea {
+        color: inherit; font: inherit; box-sizing: border-box; background: #10191f; border: 1px solid var(--jc-line);
+        border-radius: .5rem; padding: .65rem .75rem; width: 100%; min-height: 2.75rem; caret-color: var(--jc-accent);
+    }
+    #jellyCloudPage input::placeholder, #jellyCloudPage textarea::placeholder { color: var(--jc-muted); opacity: 1; }
+    #jellyCloudPage :focus-visible { outline: 2px solid var(--jc-accent); outline-offset: 3px; }
+    #jellyCloudPage ::selection { background: var(--jc-accent); color: #14252d; }
+    #jellyCloudPage .jc-action { padding: .65rem .9rem; border: 1px solid var(--jc-line); border-radius: .5rem; background: transparent; min-height: 2.75rem; }
+    #jellyCloudPage .jc-primary { background: var(--jc-accent); color: #112731; border-color: var(--jc-accent); font-weight: 650; }
+    #jellyCloudPage button:hover:not(:disabled) { filter: brightness(1.16); }
+    #jellyCloudPage button:disabled { cursor: wait; opacity: .58; }
+    #jellyCloudPage .jc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+    #jellyCloudPage .jc-results { list-style: none; margin: 1rem 0 0; padding: 0; }
+    #jellyCloudPage .jc-results li { display: flex; gap: .75rem 1.2rem; align-items: center; justify-content: space-between; padding: .85rem 0; border-top: 1px solid var(--jc-line); }
+    #jellyCloudPage .jc-results strong { display: block; overflow-wrap: anywhere; }
+    #jellyCloudPage .jc-results small, #jellyCloudPage [role=status] { color: var(--jc-muted); }
+    #jellyCloudPage .jc-metadata { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--jc-muted); font: inherit; margin: .7rem 0 0; }
+    #jellyCloudPage [role=status] { display: block; min-height: 1.5em; margin-top: .7rem; }
+    #jellyCloudPage [hidden] { display: none !important; }
+    @media (max-width: 34rem) { #jellyCloudPage .jc-results li { align-items: flex-start; flex-direction: column; } }
+</style>
+<div data-role="content">
+<main class="jc">
+    <header>
+        <h1>JellyCloud</h1>
+        <p>Manage the Cloudstream providers available in your Jellyfin channel.</p>
+    </header>
+    <nav class="jc-nav" aria-label="JellyCloud settings">
+        <button type="button" data-panel="provider" aria-pressed="true">Provider settings</button>
+        <button type="button" data-panel="search" aria-pressed="false">Search sources</button>
+        <button type="button" data-panel="catalog" aria-pressed="false">Phisher catalog</button>
+    </nav>
+    <section class="jc-panel" data-section="provider" aria-labelledby="jc-provider-heading">
+        <h2 id="jc-provider-heading">IPTV Player</h2>
+        <p>Browse live streams by playlist group in the JellyCloud channel.</p>
+        <form class="jc-form" id="jc-config">
+            <label class="jc-check"><input name="enabled" type="checkbox">Enable IPTV Player</label>
+            <label class="jc-field">Playlist URL
+                <input name="playlist" type="url" maxlength="2048" placeholder="Use Phisher’s default playlist">
+                <small>Enter an HTTPS M3U playlist address or leave this empty to use the default.</small>
+            </label>
+            <label class="jc-field">Saved searches
+                <textarea name="saved" rows="4" maxlength="2020" placeholder="One search per line"></textarea>
+                <small>Save up to 20 terms as folders in the JellyCloud channel.</small>
+            </label>
+            <div class="jc-actions"><button type="submit" class="jc-action jc-primary" disabled>Save settings</button></div>
+        </form>
+    </section>
+    <section class="jc-panel" data-section="search" aria-labelledby="jc-search-heading" hidden>
+        <h2 id="jc-search-heading">Search sources</h2>
+        <p>Find stations by name in the enabled IPTV playlist.</p>
+        <form id="jc-search" class="jc-form">
+            <label class="jc-field">Station name<input name="query" type="search" required minlength="2" maxlength="100"></label>
+            <div class="jc-actions">
+                <button type="submit" class="jc-action jc-primary">Search</button>
+                <button type="button" class="jc-action" id="jc-save-search" hidden>Save to channel</button>
+            </div>
+        </form>
+        <ul class="jc-results" id="jc-search-results"></ul>
+    </section>
+    <section class="jc-panel" data-section="catalog" aria-labelledby="jc-catalog-heading" hidden>
+        <h2 id="jc-catalog-heading">Phisher catalog</h2>
+        <p>Inspect published packages and see which providers have a native Jellyfin port.</p>
+        <label class="jc-field">Filter extensions<input id="jc-filter" type="search"></label>
+        <ul class="jc-results" id="jc-catalog-results"></ul>
+    </section>
+    <output id="jc-status" role="status" aria-live="polite"></output>
+</main>
+</div>
+<script>
+(() => {
+    const page = document.querySelector('#jellyCloudPage');
+    const find = (selector) => page.querySelector(selector);
+    const id = '35df82a7-a15b-422c-8893-e631254c3b11';
+    const form = find('#jc-config');
+    const saveSettings = form.querySelector('button');
+    const saveSearch = find('#jc-save-search');
+    const status = find('#jc-status');
+    let catalog;
+    let searched = '';
+
+    const say = (message) => { status.textContent = message; };
+    const api = (path, params) => ApiClient.getJSON(ApiClient.getUrl('JellyCloud/' + path, params));
+    const element = (tag, content) => {
+        const node = document.createElement(tag);
+        node.textContent = content;
+        return node;
+    };
+    const row = (label, details) => {
+        const li = element('li', '');
+        const text = element('div', '');
+        text.append(element('strong', label), element('small', details));
+        li.append(text);
+        return li;
+    };
+    const updateCatalog = () => {
+        const term = find('#jc-filter').value.trim().toLowerCase();
+        const results = [...(catalog || [])].filter((entry) =>
+            [entry.name, entry.language, entry.description].some((field) => (field || '').toLowerCase().includes(term)));
+        results.sort((left, right) => Number(right.native) - Number(left.native) || left.name.localeCompare(right.name));
+        find('#jc-catalog-results').replaceChildren(...results.map((entry) => {
+            const li = row(entry.name, [entry.native ? 'Native port available' : 'Inspection only', entry.language, 'v' + entry.version].filter(Boolean).join(' · '));
+            const button = element('button', 'Inspect .cs3');
+            button.type = 'button';
+            button.className = 'jc-action';
+            const metadata = element('pre', '');
+            metadata.className = 'jc-metadata';
+            li.firstChild.append(metadata);
+            button.addEventListener('click', async () => {
+                button.disabled = true;
+                metadata.textContent = 'Reading package…';
+                try {
+                    const pkg = await api('Packages/' + encodeURIComponent(entry.id));
+                    metadata.textContent = [
+                        pkg.hasDex ? 'Contains Android DEX' : 'No classes.dex entry',
+                        pkg.verified ? 'SHA-256 verified' : 'Checksum unavailable',
+                        JSON.stringify(pkg.manifest, null, 2)
+                    ].join('\n');
+                } catch {
+                    metadata.textContent = 'Could not inspect this package. Try again.';
+                } finally {
+                    button.disabled = false;
+                }
+            });
+            li.append(button);
+            return li;
+        }));
+        say(results.length ? results.length + ' extensions' : 'No matching extensions.');
+    };
+
+    page.querySelectorAll('[data-panel]').forEach((button) => button.addEventListener('click', async () => {
+        const active = button.dataset.panel;
+        page.querySelectorAll('[data-panel]').forEach((item) => item.setAttribute('aria-pressed', String(item === button)));
+        page.querySelectorAll('[data-section]').forEach((section) => { section.hidden = section.dataset.section !== active; });
+        say('');
+        if (active !== 'catalog') return;
+        try {
+            if (!catalog) {
+                say('Loading Phisher catalog…');
+                catalog = await api('Catalog');
+            }
+            if (button.getAttribute('aria-pressed') === 'true') updateCatalog();
+        } catch {
+            if (button.getAttribute('aria-pressed') === 'true') say('Could not load Phisher catalog. Select Phisher catalog to retry.');
+        }
+    }));
+    find('#jc-filter').addEventListener('input', () => { if (catalog) updateCatalog(); });
+
+    page.addEventListener('pageshow', async () => {
+        saveSettings.disabled = true;
+        try {
+            const config = await ApiClient.getPluginConfiguration(id);
+            form.elements.enabled.checked = config.EnableIptv;
+            form.elements.playlist.value = config.PlaylistUrl || '';
+            form.elements.saved.value = config.SavedSearches || '';
+            saveSettings.disabled = false;
+        } catch {
+            say('Could not load JellyCloud settings. Reopen the page to retry.');
+        }
+    });
+
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const playlist = form.elements.playlist.value.trim();
+        if (playlist) {
+            const url = new URL(playlist);
+            if (url.protocol !== 'https:' || url.username || url.password) {
+                say('Enter an HTTPS playlist URL without embedded credentials.');
+                form.elements.playlist.focus();
+                return;
+            }
+        }
+        const searches = form.elements.saved.value.split('\n').map((line) => line.trim()).filter(Boolean);
+        if (searches.length > 20 || searches.some((line) => line.length > 100)) {
+            say('Use up to 20 saved searches with up to 100 characters each.');
+            form.elements.saved.focus();
+            return;
+        }
+        saveSettings.disabled = true;
+        saveSearch.disabled = true;
+        try {
+            await ApiClient.updatePluginConfiguration(id, {
+                EnableIptv: form.elements.enabled.checked, PlaylistUrl: playlist, SavedSearches: searches.join('\n')
+            });
+            say('Settings saved.');
+        } catch {
+            say('Could not save settings. Try again.');
+        } finally {
+            saveSettings.disabled = false;
+            saveSearch.disabled = false;
+        }
+    });
+
+    find('#jc-search').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const query = event.currentTarget.elements.query.value.trim();
+        const button = event.currentTarget.querySelector('[type=submit]');
+        if (query.length < 2) { say('Enter at least two characters.'); return; }
+        saveSearch.hidden = true;
+        button.disabled = true;
+        say('Searching IPTV Player…');
+        const list = find('#jc-search-results');
+        list.replaceChildren();
+        try {
+            const matches = await api('Search', { query });
+            searched = query;
+            list.replaceChildren(...matches.map((item) => row(item.name, item.provider + ' · ' + item.group)));
+            if (!find('[data-section=search]').hidden) say(matches.length ? matches.length + ' matches' : 'No stations matched.');
+            saveSearch.hidden = matches.length === 0;
+        } catch {
+            if (!find('[data-section=search]').hidden) say('Search unavailable. Enable IPTV Player, save settings, and check the playlist URL.');
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+    saveSearch.addEventListener('click', async () => {
+        saveSearch.disabled = true;
+        try {
+            const config = await ApiClient.getPluginConfiguration(id);
+            const terms = (config.SavedSearches || '').split('\n').filter(Boolean);
+            if (terms.some((term) => term.toLowerCase() === searched.toLowerCase())) { say('This search is already in the channel.'); return; }
+            if (terms.length >= 20) { say('Remove a saved search in Provider settings first.'); return; }
+            config.SavedSearches = [...terms, searched].join('\n');
+            await ApiClient.updatePluginConfiguration(id, config);
+            form.elements.saved.value = config.SavedSearches;
+            say('Search saved to the JellyCloud channel.');
+        } catch {
+            say('Could not save this search. Try again.');
+        } finally {
+            saveSearch.disabled = false;
+        }
+    });
+})();
+</script>
+</div>
+</body>
+</html>

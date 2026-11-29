@@ -1,0 +1,28 @@
+name: Build and publish
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: [manifest.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jellycloud-publish
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Build plugin and publish manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: bash .github/publish.sh
