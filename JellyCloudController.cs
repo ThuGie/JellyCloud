@@ -36,7 +36,7 @@ public sealed class JellyCloudController : ControllerBase
                 description = entry.TryGetProperty("description", out var description) ? description.GetString() : null,
                 language = entry.TryGetProperty("language", out var language) ? language.GetString() : null,
                 version = entry.GetProperty("version").GetInt32(),
-                native = entry.GetProperty("internalName").GetString() == "IPTVPlayer"
+                native = entry.GetProperty("internalName").GetString() is "IPTVPlayer" or "OneTouchTV"
             }));
         }
         catch (Exception error) when (IsUpstreamError(error, cancellationToken))
@@ -85,19 +85,33 @@ public sealed class JellyCloudController : ControllerBase
     public async Task<IActionResult> Search([FromQuery, Required, StringLength(100, MinimumLength = 2)] string query, CancellationToken cancellationToken)
     {
         var config = Plugin.Current?.Configuration;
-        if (config?.EnableIptv != true)
-            return Problem("Enable IPTV Player and save settings to search.", statusCode: 409);
+        if (config is null || (!config.EnableOneTouch && !config.EnableIptv))
+            return Problem("Enable a source and save settings to search.", statusCode: 409);
 
         try
         {
-            var stations = await PlaylistProvider.GetAsync(config.PlaylistUrl, cancellationToken);
-            return Ok(stations.Where(item => item.Name.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase))
-                .OrderBy(item => !item.Name.StartsWith(query.Trim(), StringComparison.OrdinalIgnoreCase))
-                .Take(50).Select(item => new { item.Name, item.Group, provider = "IPTV Player" }));
+            var term = query.Trim();
+            var results = new List<object>();
+            if (config.EnableOneTouch)
+            {
+                var titles = await OneTouchProvider.BrowseAsync(term, cancellationToken);
+                results.AddRange(titles.Select(title => new
+                {
+                    title.Name, group = string.Join(" · ", new[] { title.Kind, title.Year?.ToString() }.Where(value => !string.IsNullOrEmpty(value))),
+                    provider = "OneTouchTV"
+                }));
+            }
+            if (config.EnableIptv)
+            {
+                var stations = await PlaylistProvider.GetAsync(config.PlaylistUrl, cancellationToken);
+                results.AddRange(stations.Where(item => item.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
+                    .Take(50).Select(item => new { item.Name, item.Group, provider = "IPTV Player" }));
+            }
+            return Ok(results.Take(60));
         }
-        catch (Exception error) when (IsUpstreamError(error, cancellationToken) || error is ArgumentException)
+        catch (Exception error) when (IsUpstreamError(error, cancellationToken) || error is ArgumentException or FormatException or CryptographicException)
         {
-            return Problem("The playlist could not be loaded. Check the playlist URL and try again.", statusCode: 502);
+            return Problem("A provider could not be reached. Try again in a moment.", statusCode: 502);
         }
     }
 

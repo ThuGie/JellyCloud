@@ -47,19 +47,23 @@
         <p>Manage the Cloudstream providers available in your Jellyfin channel.</p>
     </header>
     <nav class="jc-nav" aria-label="JellyCloud settings">
-        <button type="button" data-panel="provider" aria-pressed="true">Provider settings</button>
-        <button type="button" data-panel="search" aria-pressed="false">Search sources</button>
+        <button type="button" data-panel="search" aria-pressed="true">Find a title</button>
+        <button type="button" data-panel="provider" aria-pressed="false">Provider settings</button>
         <button type="button" data-panel="catalog" aria-pressed="false">Phisher catalog</button>
     </nav>
-    <section class="jc-panel" data-section="provider" aria-labelledby="jc-provider-heading">
-        <h2 id="jc-provider-heading">IPTV Player</h2>
-        <p>Browse live streams by playlist group in the JellyCloud channel.</p>
+    <section class="jc-panel" data-section="provider" aria-labelledby="jc-provider-heading" hidden>
+        <h2 id="jc-provider-heading">Playback providers</h2>
+        <p>OneTouchTV provides on-demand titles in the JellyCloud channel.</p>
         <form class="jc-form" id="jc-config">
+            <label class="jc-check"><input name="oneTouch" type="checkbox">Enable OneTouchTV</label>
+            <details>
+            <summary>Optional live TV playlist</summary>
             <label class="jc-check"><input name="enabled" type="checkbox">Enable IPTV Player</label>
             <label class="jc-field">Playlist URL
                 <input name="playlist" type="url" maxlength="2048" placeholder="Use Phisher’s default playlist">
                 <small>Enter an HTTPS M3U playlist address or leave this empty to use the default.</small>
             </label>
+            </details>
             <label class="jc-field">Saved searches
                 <textarea name="saved" rows="4" maxlength="2020" placeholder="One search per line"></textarea>
                 <small>Save up to 20 terms as folders in the JellyCloud channel.</small>
@@ -67,14 +71,14 @@
             <div class="jc-actions"><button type="submit" class="jc-action jc-primary" disabled>Save settings</button></div>
         </form>
     </section>
-    <section class="jc-panel" data-section="search" aria-labelledby="jc-search-heading" hidden>
-        <h2 id="jc-search-heading">Search sources</h2>
-        <p>Find stations by name in the enabled IPTV playlist.</p>
+    <section class="jc-panel" data-section="search" aria-labelledby="jc-search-heading">
+        <h2 id="jc-search-heading">Find a title</h2>
+        <p>Search OneTouchTV, then open the results in the JellyCloud channel.</p>
         <form id="jc-search" class="jc-form">
-            <label class="jc-field">Station name<input name="query" type="search" required minlength="2" maxlength="100"></label>
+            <label class="jc-field">Title<input name="query" type="search" required minlength="2" maxlength="100"></label>
             <div class="jc-actions">
                 <button type="submit" class="jc-action jc-primary">Search</button>
-                <button type="button" class="jc-action" id="jc-save-search" hidden>Save to channel</button>
+                <button type="button" class="jc-action" id="jc-save-search" hidden>Open results in Jellyfin</button>
             </div>
         </form>
         <ul class="jc-results" id="jc-search-results"></ul>
@@ -171,6 +175,7 @@
         saveSettings.disabled = true;
         try {
             const config = await ApiClient.getPluginConfiguration(id);
+            form.elements.oneTouch.checked = config.EnableOneTouch;
             form.elements.enabled.checked = config.EnableIptv;
             form.elements.playlist.value = config.PlaylistUrl || '';
             form.elements.saved.value = config.SavedSearches || '';
@@ -201,7 +206,7 @@
         saveSearch.disabled = true;
         try {
             await ApiClient.updatePluginConfiguration(id, {
-                EnableIptv: form.elements.enabled.checked, PlaylistUrl: playlist, SavedSearches: searches.join('\n')
+                EnableOneTouch: form.elements.oneTouch.checked, EnableIptv: form.elements.enabled.checked, PlaylistUrl: playlist, SavedSearches: searches.join('\n')
             });
             say('Settings saved.');
         } catch {
@@ -219,17 +224,17 @@
         if (query.length < 2) { say('Enter at least two characters.'); return; }
         saveSearch.hidden = true;
         button.disabled = true;
-        say('Searching IPTV Player…');
+        say('Searching enabled providers…');
         const list = find('#jc-search-results');
         list.replaceChildren();
         try {
             const matches = await api('Search', { query });
             searched = query;
             list.replaceChildren(...matches.map((item) => row(item.name, item.provider + ' · ' + item.group)));
-            if (!find('[data-section=search]').hidden) say(matches.length ? matches.length + ' matches' : 'No stations matched.');
+            if (!find('[data-section=search]').hidden) say(matches.length ? matches.length + ' matches' : 'No titles matched.');
             saveSearch.hidden = matches.length === 0;
         } catch {
-            if (!find('[data-section=search]').hidden) say('Search unavailable. Enable IPTV Player, save settings, and check the playlist URL.');
+            if (!find('[data-section=search]').hidden) say('Search unavailable. Check that a provider is enabled and try again.');
         } finally {
             button.disabled = false;
         }
@@ -240,12 +245,26 @@
         try {
             const config = await ApiClient.getPluginConfiguration(id);
             const terms = (config.SavedSearches || '').split('\n').filter(Boolean);
-            if (terms.some((term) => term.toLowerCase() === searched.toLowerCase())) { say('This search is already in the channel.'); return; }
-            if (terms.length >= 20) { say('Remove a saved search in Provider settings first.'); return; }
-            config.SavedSearches = [...terms, searched].join('\n');
-            await ApiClient.updatePluginConfiguration(id, config);
-            form.elements.saved.value = config.SavedSearches;
-            say('Search saved to the JellyCloud channel.');
+            const existing = terms.find((term) => term.toLowerCase() === searched.toLowerCase());
+            if (!existing && terms.length >= 20) { say('Remove a saved search in Provider settings first.'); return; }
+            if (!existing) {
+                config.SavedSearches = [...terms, searched].join('\n');
+                await ApiClient.updatePluginConfiguration(id, config);
+                form.elements.saved.value = config.SavedSearches;
+            }
+
+            const userId = ApiClient.getCurrentUserId();
+            const get = (path) => ApiClient.getJSON(ApiClient.getUrl(path, { userId }));
+            const channels = await get('Channels');
+            const channel = channels.Items.find((item) => item.Name === 'JellyCloud');
+            const folders = channel && await get('Channels/' + channel.Id + '/Items');
+            const folder = folders?.Items.find((item) => item.Name === (existing || searched));
+            if (folder) {
+                window.location.hash = '#/list?parentId=' + encodeURIComponent(folder.Id)
+                    + '&serverId=' + encodeURIComponent(ApiClient.serverId());
+            } else {
+                say('Search saved. Open JellyCloud from your library list to view it.');
+            }
         } catch {
             say('Could not save this search. Try again.');
         } finally {
