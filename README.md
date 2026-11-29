@@ -36,3 +36,9 @@ Run `dotnet build -c Release` with the .NET 10 SDK. Jellyfin supplies the refere
 ## Automated releases
 
 Each successful main-branch build publishes a versioned plugin ZIP and adds its checksum and Jellyfin compatibility version to the catalog. The workflow also supports manual runs.
+
+## Provider verification
+
+Run `pwsh -File scripts/Inspect-PhisherCatalog.ps1` to scan the current packages for recurring porting patterns. The output shows signals in the bytecode. It does not execute or convert the packages.
+
+Set the `JELLYCLOUD_TEST_TOKEN` environment variable to an administrator session token and run `pwsh -File scripts/Test-Catalog.ps1 -ServerUrl https://your-jellyfin-server` to check enabled providers through a running Jellyfin instance. The OneTouchTV playback check uses a saved **Light to the Night** search folder.

@@ -1,6 +1,9 @@
+using MediaBrowser.Common;
 using MediaBrowser.Controller.Channels;
+using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Channels;
+using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
@@ -8,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace JellyCloud;
 
-public sealed class CloudChannel(ILogger<CloudChannel> logger) : IChannel, IRequiresMediaInfoCallback, IHasCacheKey
+public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder encoder) : IChannel, IRequiresMediaInfoCallback, IHasCacheKey
 {
     public string Name => "JellyCloud";
     public string Description => "Browse Cloudstream providers available in Jellyfin.";
@@ -135,10 +138,11 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger) : IChannel, IRequ
             {
                 var parts = id.Split(':');
                 return config.EnableOneTouch && parts.Length == 3
-                    ? await OneTouchProvider.GetMediaAsync(parts[1], parts[2], cancellationToken) : [];
+                    ? await ProbeVideoAsync(await OneTouchProvider.GetMediaAsync(parts[1], parts[2], cancellationToken), cancellationToken) : [];
             }
             if (id.StartsWith("toon-play:", StringComparison.Ordinal))
-                return config.EnableToonTales ? await ToonTalesProvider.GetMediaAsync(id[10..], cancellationToken) : [];
+                return config.EnableToonTales
+                    ? await ProbeVideoAsync(await ToonTalesProvider.GetMediaAsync(id[10..], cancellationToken), cancellationToken) : [];
 
             if (!config.EnableIptv) return [];
             var station = (await PlaylistProvider.GetAsync(config.PlaylistUrl, cancellationToken))
@@ -159,6 +163,38 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger) : IChannel, IRequ
             logger.LogWarning("JellyCloud could not load playback information ({ErrorType}).", error.GetType().Name);
             return [];
         }
+    }
+
+    private async Task<MediaSourceInfo[]> ProbeVideoAsync(MediaSourceInfo[] sources, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+
+        var probes = await Task.WhenAll(sources.Take(4).Select(async source =>
+        {
+            try
+            {
+                var info = await encoder.GetMediaInfo(new MediaInfoRequest
+                {
+                    MediaSource = source, MediaType = DlnaProfileType.Video
+                }, timeout.Token);
+                var video = info.MediaStreams.FirstOrDefault(stream => stream.Type == MediaStreamType.Video);
+                if (video is null) return null;
+
+                source.MediaStreams = info.MediaStreams;
+                source.DefaultAudioStreamIndex = info.MediaStreams.FirstOrDefault(stream => stream.Type == MediaStreamType.Audio)?.Index;
+                source.RunTimeTicks = info.RunTimeTicks;
+                source.Bitrate = info.Bitrate;
+                return source;
+            }
+            catch (Exception error) when (!ct.IsCancellationRequested &&
+                (error is FfmpegException or InvalidOperationException || IsProviderError(error, ct)))
+            {
+                logger.LogWarning("JellyCloud could not probe {SourceName} ({ErrorType}).", source.Name, error.GetType().Name);
+                return null;
+            }
+        }));
+        return probes.OfType<MediaSourceInfo>().ToArray();
     }
 
     private static async Task<ChannelItemInfo[]> OneTouchItems(string? term, CancellationToken ct) =>
