@@ -61,6 +61,10 @@
                 <textarea name="stremio" rows="3" maxlength="16000" placeholder="https://example.org/manifest.json"></textarea>
                 <small>One public HTTPS manifest URL per line. Add-ons with playable HTTP video appear in the Stremio Add-ons folder.</small>
             </label>
+            <label class="jc-check"><input name="catalogIndex" type="checkbox">Refresh catalog index daily</label>
+            <label class="jc-check"><input name="publicCatalog" type="checkbox">Publish the browse catalog</label>
+            <label class="jc-field">Pages per provider per refresh<input name="catalogPages" type="number" min="1" max="200"></label>
+            <p><a href="../JellyCloud/CatalogIndex/Page" target="_blank" rel="noopener">Open public catalog</a></p>
             <details>
             <summary>Optional live TV playlist</summary>
             <label class="jc-check"><input name="enabled" type="checkbox">Enable IPTV Player</label>
@@ -209,6 +213,9 @@
         saveSettings.disabled = true;
         try {
             const config = await ApiClient.getPluginConfiguration(id);
+            form.elements.catalogIndex.checked = config.EnableCatalogIndex;
+            form.elements.publicCatalog.checked = config.PublicCatalog;
+            form.elements.catalogPages.value = config.CatalogPagesPerProvider || 30;
             form.elements.oneTouch.checked = config.EnableOneTouch;
             form.elements.toonTales.checked = config.EnableToonTales;
             form.elements.enabled.checked = config.EnableIptv;
@@ -258,6 +265,9 @@
             const current = await ApiClient.getPluginConfiguration(id);
             await ApiClient.updatePluginConfiguration(id, {
                 ...current,
+                EnableCatalogIndex: form.elements.catalogIndex.checked,
+                PublicCatalog: form.elements.publicCatalog.checked,
+                CatalogPagesPerProvider: Math.min(200, Math.max(1, Number(form.elements.catalogPages.value) || 30)),
                 EnableOneTouch: form.elements.oneTouch.checked, EnableToonTales: form.elements.toonTales.checked, EnableIptv: form.elements.enabled.checked, PlaylistUrl: playlist, StremioAddonUrls: manifests.join('\n'), SavedSearches: searches.join('\n')
             });
             say('Settings saved.');

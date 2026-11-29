@@ -13,7 +13,7 @@ namespace JellyCloud;
 [ApiController]
 [Route("JellyCloud")]
 [Authorize(Policy = Policies.RequiresElevation)]
-public sealed class JellyCloudController(CloudstreamProvider cloudstream, CloudstreamEngine engine) : ControllerBase
+public sealed class JellyCloudController(CloudstreamProvider cloudstream, CloudstreamEngine engine, CatalogIndex index) : ControllerBase
 {
     private const string RawRepository = "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/";
     private static readonly HttpClient Github = new(new HttpClientHandler { AllowAutoRedirect = false })
@@ -119,11 +119,14 @@ public sealed class JellyCloudController(CloudstreamProvider cloudstream, Clouds
                 .Select(title => new TitleMatch(title.Name, title.Type + (title.Year is null ? "" : " · " + title.Year), title.Provider)),
                 cancellationToken));
 
+        var indexed = index.Find(config, term, null, 0, 100);
+        providers.Add(Task.FromResult<TitleMatch[]?>(indexed.Select(item =>
+            new TitleMatch(item.Title.Name, item.Title.Type, item.Title.Provider)).ToArray()));
         var results = await Task.WhenAll(providers);
         if (results.All(result => result is null))
             return Problem("The enabled providers could not be reached. Try again in a moment.", statusCode: 502);
 
-        return Ok(results.OfType<TitleMatch[]>().SelectMany(matches => matches)
+        return Ok(results.OfType<TitleMatch[]>().SelectMany(matches => matches).DistinctBy(match => (match.Name, match.Provider, match.Group))
             .OrderBy(match => !match.Name.StartsWith(term, StringComparison.OrdinalIgnoreCase))
             .ThenBy(match => match.Name, StringComparer.OrdinalIgnoreCase)
             .Select(match => new { name = match.Name, group = match.Group, provider = match.Provider }));

@@ -82,7 +82,7 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
         return result;
     }
 
-    internal async Task<CloudstreamTitle[]> BrowseAsync(Configuration config, string package, CancellationToken ct)
+    internal async Task<CloudstreamTitle[]> BrowseAsync(Configuration config, string package, CancellationToken ct, int page = 1)
     {
         var (host, extension) = await GetExtensionAsync(config, package, ct);
         var titles = new List<CloudstreamTitle>();
@@ -90,8 +90,8 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
         {
             try
             {
-                var payload = await host.CallAsync("mainPage", new { provider, plugin = extension.Path, page = 1 }, RpcDeadline, ct);
-                foreach (var item in CloudstreamJson.Items(payload, "sections").SelectMany(section => CloudstreamJson.Items(section, "items")).Take(30))
+                var payload = await host.CallAsync("mainPage", new { provider, plugin = extension.Path, page }, RpcDeadline, ct);
+                foreach (var item in CloudstreamJson.Items(payload, "sections").SelectMany(section => CloudstreamJson.Items(section, "items")).Take(300))
                 {
                     var title = MapTitle(item, package, provider);
                     if (title is not null) titles.Add(title);

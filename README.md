@@ -47,3 +47,9 @@ Each successful main-branch build publishes a versioned plugin ZIP and adds its 
 Run `pwsh -File scripts/Inspect-PhisherCatalog.ps1` to scan the current packages for recurring porting patterns. The output shows signals in the bytecode. It does not execute or convert the packages.
 
 Set the `JELLYCLOUD_TEST_TOKEN` environment variable to an administrator session token and run `pwsh -File scripts/Test-Catalog.ps1 -ServerUrl https://your-jellyfin-server` to check enabled providers through a running Jellyfin instance. The OneTouchTV playback check uses a saved **Light to the Night** search folder.
+
+## Public catalog index
+
+The enabled Cloudstream extensions are crawled daily into a persistent local index. Browse the public page at `/JellyCloud/CatalogIndex/Page`. The page exposes title names, posters, source names, and refresh coverage without a login. Playback links and package settings remain authenticated. Disable publication in JellyCloud settings to remove public access.
+
+The default crawl budget is 30 pages per enabled provider, adjustable to 200. Providers that repeat a page stop early. Coverage reports describe the pages actually discovered, and a failed refresh retains previous entries.

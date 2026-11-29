@@ -11,6 +11,9 @@ namespace JellyCloud;
 
 public sealed class Configuration : BasePluginConfiguration
 {
+    public bool EnableCatalogIndex { get; set; } = true;
+    public bool PublicCatalog { get; set; } = true;
+    public int CatalogPagesPerProvider { get; set; } = 30;
     public bool EnableOneTouch { get; set; } = true;
     public bool EnableToonTales { get; set; } = true;
     public string CloudstreamExtensions { get; set; } = "";
@@ -31,6 +34,8 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
     {
         services.AddSingleton<CloudstreamEngine>();
         services.AddSingleton<CloudstreamProvider>();
+        services.AddSingleton<CatalogIndex>();
+        services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<CatalogIndex>());
         services.AddSingleton<IChannel, CloudChannel>();
     }
 }
