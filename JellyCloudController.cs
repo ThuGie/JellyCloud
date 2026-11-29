@@ -36,7 +36,7 @@ public sealed class JellyCloudController : ControllerBase
                 description = entry.TryGetProperty("description", out var description) ? description.GetString() : null,
                 language = entry.TryGetProperty("language", out var language) ? language.GetString() : null,
                 version = entry.GetProperty("version").GetInt32(),
-                native = entry.GetProperty("internalName").GetString() is "IPTVPlayer" or "OneTouchTV"
+                native = entry.GetProperty("internalName").GetString() is "IPTVPlayer" or "OneTouchTV" or "ToonTales"
             }));
         }
         catch (Exception error) when (IsUpstreamError(error, cancellationToken))
@@ -85,35 +85,45 @@ public sealed class JellyCloudController : ControllerBase
     public async Task<IActionResult> Search([FromQuery, Required, StringLength(100, MinimumLength = 2)] string query, CancellationToken cancellationToken)
     {
         var config = Plugin.Current?.Configuration;
-        if (config is null || (!config.EnableOneTouch && !config.EnableIptv))
+        if (config is null || !config.HasEnabledProvider())
             return Problem("Enable a source and save settings to search.", statusCode: 409);
 
-        try
+        var term = query.Trim();
+        if (term.Length < 2) return BadRequest();
+
+        var providers = new List<Task<TitleMatch[]?>>();
+        if (config.EnableOneTouch)
+            providers.Add(TrySearch(async () => (await OneTouchProvider.BrowseAsync(term, cancellationToken))
+                .Select(title => new TitleMatch(title.Name, string.Join(" · ", new[] { title.Kind, title.Year?.ToString() }
+                    .Where(value => !string.IsNullOrEmpty(value))), "OneTouchTV")), cancellationToken));
+        if (config.EnableToonTales)
+            providers.Add(TrySearch(async () => (await ToonTalesProvider.SearchAsync(term, cancellationToken))
+                .Select(title => new TitleMatch(title.Name, "Cartoon", "ToonTales")), cancellationToken));
+        if (config.EnableIptv)
+            providers.Add(TrySearch(async () => (await PlaylistProvider.GetAsync(config.PlaylistUrl, cancellationToken))
+                .Where(station => station.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
+                .Select(station => new TitleMatch(station.Name, station.Group, "IPTV Player")), cancellationToken));
+
+        var results = await Task.WhenAll(providers);
+        if (results.All(result => result is null))
+            return Problem("The enabled providers could not be reached. Try again in a moment.", statusCode: 502);
+
+        return Ok(results.OfType<TitleMatch[]>().SelectMany(matches => matches)
+            .OrderBy(match => !match.Name.StartsWith(term, StringComparison.OrdinalIgnoreCase))
+            .ThenBy(match => match.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(match => new { name = match.Name, group = match.Group, provider = match.Provider }));
+    }
+
+    private static async Task<TitleMatch[]?> TrySearch(Func<Task<IEnumerable<TitleMatch>>> search, CancellationToken ct)
+    {
+        try { return (await search()).Take(60).ToArray(); }
+        catch (Exception error) when (IsUpstreamError(error, ct) || error is ArgumentException or FormatException or CryptographicException)
         {
-            var term = query.Trim();
-            var results = new List<object>();
-            if (config.EnableOneTouch)
-            {
-                var titles = await OneTouchProvider.BrowseAsync(term, cancellationToken);
-                results.AddRange(titles.Select(title => new
-                {
-                    title.Name, group = string.Join(" · ", new[] { title.Kind, title.Year?.ToString() }.Where(value => !string.IsNullOrEmpty(value))),
-                    provider = "OneTouchTV"
-                }));
-            }
-            if (config.EnableIptv)
-            {
-                var stations = await PlaylistProvider.GetAsync(config.PlaylistUrl, cancellationToken);
-                results.AddRange(stations.Where(item => item.Name.Contains(term, StringComparison.OrdinalIgnoreCase))
-                    .Take(50).Select(item => new { item.Name, item.Group, provider = "IPTV Player" }));
-            }
-            return Ok(results.Take(60));
-        }
-        catch (Exception error) when (IsUpstreamError(error, cancellationToken) || error is ArgumentException or FormatException or CryptographicException)
-        {
-            return Problem("A provider could not be reached. Try again in a moment.", statusCode: 502);
+            return null;
         }
     }
+
+    private sealed record TitleMatch(string Name, string Group, string Provider);
 
     private static async Task<JsonElement[]> GetCatalog(CancellationToken cancellationToken)
     {

@@ -12,6 +12,8 @@ namespace JellyCloud;
 public sealed class Configuration : BasePluginConfiguration
 {
     public bool EnableOneTouch { get; set; } = true;
+    public bool EnableToonTales { get; set; } = true;
+    public bool HasEnabledProvider() => EnableOneTouch || EnableToonTales || EnableIptv;
     public bool EnableIptv { get; set; }
     public string PlaylistUrl { get; set; } = "";
     public string SavedSearches { get; set; } = "";

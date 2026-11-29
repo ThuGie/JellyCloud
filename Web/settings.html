@@ -53,9 +53,10 @@
     </nav>
     <section class="jc-panel" data-section="provider" aria-labelledby="jc-provider-heading" hidden>
         <h2 id="jc-provider-heading">Playback providers</h2>
-        <p>OneTouchTV provides on-demand titles in the JellyCloud channel.</p>
+        <p>Choose which sources appear in search and in the JellyCloud channel.</p>
         <form class="jc-form" id="jc-config">
             <label class="jc-check"><input name="oneTouch" type="checkbox">Enable OneTouchTV</label>
+            <label class="jc-check"><input name="toonTales" type="checkbox">Enable ToonTales</label>
             <details>
             <summary>Optional live TV playlist</summary>
             <label class="jc-check"><input name="enabled" type="checkbox">Enable IPTV Player</label>
@@ -73,7 +74,7 @@
     </section>
     <section class="jc-panel" data-section="search" aria-labelledby="jc-search-heading">
         <h2 id="jc-search-heading">Find a title</h2>
-        <p>Search OneTouchTV, then open the results in the JellyCloud channel.</p>
+        <p>Search your enabled providers and open matching titles in the JellyCloud channel.</p>
         <form id="jc-search" class="jc-form">
             <label class="jc-field">Title<input name="query" type="search" required minlength="2" maxlength="100"></label>
             <div class="jc-actions">
@@ -176,6 +177,7 @@
         try {
             const config = await ApiClient.getPluginConfiguration(id);
             form.elements.oneTouch.checked = config.EnableOneTouch;
+            form.elements.toonTales.checked = config.EnableToonTales;
             form.elements.enabled.checked = config.EnableIptv;
             form.elements.playlist.value = config.PlaylistUrl || '';
             form.elements.saved.value = config.SavedSearches || '';
@@ -206,7 +208,7 @@
         saveSearch.disabled = true;
         try {
             await ApiClient.updatePluginConfiguration(id, {
-                EnableOneTouch: form.elements.oneTouch.checked, EnableIptv: form.elements.enabled.checked, PlaylistUrl: playlist, SavedSearches: searches.join('\n')
+                EnableOneTouch: form.elements.oneTouch.checked, EnableToonTales: form.elements.toonTales.checked, EnableIptv: form.elements.enabled.checked, PlaylistUrl: playlist, SavedSearches: searches.join('\n')
             });
             say('Settings saved.');
         } catch {
@@ -230,7 +232,7 @@
         try {
             const matches = await api('Search', { query });
             searched = query;
-            list.replaceChildren(...matches.map((item) => row(item.name, item.provider + ' · ' + item.group)));
+            list.replaceChildren(...matches.map((item) => row(item.name || item.Name || "Unknown title", item.provider + ' · ' + item.group)));
             if (!find('[data-section=search]').hidden) say(matches.length ? matches.length + ' matches' : 'No titles matched.');
             saveSearch.hidden = matches.length === 0;
         } catch {

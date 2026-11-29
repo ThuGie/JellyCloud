@@ -22,6 +22,7 @@ After restart, open **JellyCloud → OneTouchTV · Movies & Series** in your lib
 ## Sources
 
 - **OneTouchTV** supplies Asian drama and anime titles, episode lists, and on-demand playback. It works with the default settings and needs no playlist or companion app.
+- **ToonTales** supplies searchable cartoon shorts and browsable collections, including Popeye and Tom and Jerry.
 - **IPTV Player** optionally implements Phisher's M3U browsing and station-name search in C#. It uses Phisher's playlist by default and accepts a custom HTTPS extended M3U playlist. Playback depends on the upstream stream and the Jellyfin client.
 - **Find a title** searches enabled providers. **Open results in Jellyfin** opens the matching shared channel folder. Jellyfin's global search behavior is unchanged.
 - **Phisher catalog** lists published extensions. **Inspect .cs3** reads the manifest and verifies its published SHA-256 checksum when available. The plugin does not execute Android DEX bytecode. Each additional playable provider requires a native port.

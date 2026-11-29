@@ -12,16 +12,16 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger) : IChannel, IRequ
 {
     public string Name => "JellyCloud";
     public string Description => "Browse Cloudstream providers available in Jellyfin.";
-    public string DataVersion => "2";
+    public string DataVersion => "3";
     public string HomePageUrl => "https://github.com/phisher98/cloudstream-extensions-phisher";
     public ChannelParentalRating ParentalRating => ChannelParentalRating.Adult;
 
-    public bool IsEnabledFor(string userId) => Plugin.Current?.Configuration is { } config && (config.EnableOneTouch || config.EnableIptv);
+    public bool IsEnabledFor(string userId) => Plugin.Current?.Configuration is { } config && config.HasEnabledProvider();
 
     public string GetCacheKey(string? userId)
     {
         var config = Plugin.Current?.Configuration;
-        return PlaylistProvider.Key($"{config?.EnableOneTouch}|{config?.EnableIptv}|{config?.PlaylistUrl}|{config?.SavedSearches}");
+        return PlaylistProvider.Key($"{config?.EnableOneTouch}|{config?.EnableToonTales}|{config?.EnableIptv}|{config?.PlaylistUrl}|{config?.SavedSearches}");
     }
 
     public InternalChannelFeatures GetChannelFeatures() => new()
@@ -37,7 +37,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger) : IChannel, IRequ
     public async Task<ChannelItemResult> GetChannelItems(InternalChannelItemQuery query, CancellationToken cancellationToken)
     {
         var config = Plugin.Current?.Configuration;
-        if (config is null || (!config.EnableOneTouch && !config.EnableIptv))
+        if (config is null || !config.HasEnabledProvider())
             return new ChannelItemResult { Items = [], TotalRecordCount = 0 };
 
         var searches = config.SavedSearches.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -47,6 +47,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger) : IChannel, IRequ
         {
             var root = new List<ChannelItemInfo>();
             if (config.EnableOneTouch) root.Add(Folder("ott", "OneTouchTV · Movies & Series"));
+            if (config.EnableToonTales) root.Add(Folder("toon", "ToonTales · Cartoons"));
             if (config.EnableIptv) root.Add(Folder("provider", "IPTV Player"));
             root.AddRange(searches.Select(value => Folder("search-" + PlaylistProvider.Key(value), value)));
             items = root;
@@ -65,26 +66,40 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger) : IChannel, IRequ
                     })
                 : [];
         }
-        else if (query.FolderId == "ott" || query.FolderId.StartsWith("search-", StringComparison.Ordinal))
+        else if (query.FolderId == "toon")
+        {
+            items = config.EnableToonTales
+                ? ToonTalesProvider.Collections.Select(collection => Folder("toon-series:" + collection.Slug, collection.Name))
+                : [];
+        }
+        else if (query.FolderId.StartsWith("toon-series:", StringComparison.Ordinal))
+        {
+            items = config.EnableToonTales
+                ? (await ToonTalesProvider.BrowseAsync(query.FolderId[12..], cancellationToken)).Select(ToonItem)
+                : [];
+        }
+        else if (query.FolderId == "ott")
+        {
+            items = config.EnableOneTouch ? await OneTouchItems(null, cancellationToken) : [];
+        }
+        else if (query.FolderId.StartsWith("search-", StringComparison.Ordinal))
         {
             var term = searches.FirstOrDefault(value => query.FolderId == "search-" + PlaylistProvider.Key(value));
-            var found = new List<ChannelItemInfo>();
-            if (config.EnableOneTouch && (query.FolderId == "ott" || term is not null))
-            {
-                foreach (var title in await OneTouchProvider.BrowseAsync(term, cancellationToken))
-                {
-                    var folder = Folder("ott-show-" + title.Id, title.Name);
-                    folder.ImageUrl = title.Image;
-                    folder.ProductionYear = title.Year;
-                    found.Add(folder);
-                }
-            }
+            var providers = new List<Task<ChannelItemInfo[]>>();
+            if (config.EnableOneTouch && term is not null)
+                providers.Add(TryProviderItems("OneTouchTV", () => OneTouchItems(term, cancellationToken), cancellationToken));
+            if (config.EnableToonTales && term is not null)
+                providers.Add(TryProviderItems("ToonTales", async () =>
+                    (await ToonTalesProvider.SearchAsync(term, cancellationToken)).Select(ToonItem).ToArray(), cancellationToken));
             if (config.EnableIptv && term is not null)
-            {
-                var stations = await PlaylistProvider.GetAsync(config.PlaylistUrl, cancellationToken);
-                found.AddRange(stations.Where(item => item.Name.Contains(term, StringComparison.OrdinalIgnoreCase)).Select(StationItem));
-            }
-            items = found;
+                providers.Add(TryProviderItems("IPTV Player", async () =>
+                    (await PlaylistProvider.GetAsync(config.PlaylistUrl, cancellationToken))
+                        .Where(station => station.Name.Contains(term, StringComparison.OrdinalIgnoreCase)).Select(StationItem).ToArray(),
+                    cancellationToken));
+
+            items = (await Task.WhenAll(providers)).SelectMany(matches => matches)
+                .OrderBy(item => !item.Name.StartsWith(term ?? "", StringComparison.OrdinalIgnoreCase))
+                .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase);
         }
         else if (config.EnableIptv)
         {
@@ -112,7 +127,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger) : IChannel, IRequ
     public async Task<IEnumerable<MediaSourceInfo>> GetChannelItemMediaInfo(string id, CancellationToken cancellationToken)
     {
         var config = Plugin.Current?.Configuration;
-        if (config is null || (!config.EnableOneTouch && !config.EnableIptv)) return [];
+        if (config is null || !config.HasEnabledProvider()) return [];
 
         try
         {
@@ -122,6 +137,9 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger) : IChannel, IRequ
                 return config.EnableOneTouch && parts.Length == 3
                     ? await OneTouchProvider.GetMediaAsync(parts[1], parts[2], cancellationToken) : [];
             }
+            if (id.StartsWith("toon-play:", StringComparison.Ordinal))
+                return config.EnableToonTales ? await ToonTalesProvider.GetMediaAsync(id[10..], cancellationToken) : [];
+
             if (!config.EnableIptv) return [];
             var station = (await PlaylistProvider.GetAsync(config.PlaylistUrl, cancellationToken))
                 .FirstOrDefault(item => item.Id == id);
@@ -136,13 +154,43 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger) : IChannel, IRequ
                 Container = station.Url.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) ? "hls" : null
             }];
         }
-        catch (Exception error) when (error is HttpRequestException or InvalidDataException or ArgumentException or System.Text.Json.JsonException or System.Security.Cryptography.CryptographicException or FormatException
-            || (error is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        catch (Exception error) when (IsProviderError(error, cancellationToken))
         {
             logger.LogWarning("JellyCloud could not load playback information ({ErrorType}).", error.GetType().Name);
             return [];
         }
     }
+
+    private static async Task<ChannelItemInfo[]> OneTouchItems(string? term, CancellationToken ct) =>
+        (await OneTouchProvider.BrowseAsync(term, ct)).Select(title =>
+        {
+            var folder = Folder("ott-show-" + title.Id, title.Name);
+            folder.ImageUrl = title.Image;
+            folder.ProductionYear = title.Year;
+            return folder;
+        }).ToArray();
+
+    private async Task<ChannelItemInfo[]> TryProviderItems(string name, Func<Task<ChannelItemInfo[]>> load, CancellationToken ct)
+    {
+        try { return await load(); }
+        catch (Exception error) when (IsProviderError(error, ct))
+        {
+            logger.LogWarning("JellyCloud search provider {Provider} failed ({ErrorType}).", name, error.GetType().Name);
+            return [];
+        }
+    }
+
+    private static bool IsProviderError(Exception error, CancellationToken ct) =>
+        error is HttpRequestException or InvalidDataException or ArgumentException or System.Text.Json.JsonException
+            or System.Security.Cryptography.CryptographicException or FormatException
+        || (error is OperationCanceledException && !ct.IsCancellationRequested);
+
+    private static ChannelItemInfo ToonItem(ToonShort item) => new()
+    {
+        Id = "toon-play:" + item.Slug, Name = item.Name, ImageUrl = item.Poster,
+        Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video,
+        ContentType = ChannelMediaContentType.Movie
+    };
 
     private static ChannelItemInfo StationItem(Station item) => new()
     {
