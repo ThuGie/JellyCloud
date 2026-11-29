@@ -326,7 +326,13 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
                 source.MediaStreams = info.MediaStreams;
                 source.DefaultAudioStreamIndex = info.MediaStreams.FirstOrDefault(stream => stream.Type == MediaStreamType.Audio)?.Index;
                 source.RunTimeTicks = info.RunTimeTicks;
-                source.Bitrate = info.Bitrate;
+                var audioBitrate = info.MediaStreams.Where(stream => stream.Type == MediaStreamType.Audio)
+                    .Sum(stream => stream.BitRate ?? 128000);
+                var videoBitrate = video.BitRate is >= 100000 and <= 100000000 ? video.BitRate.Value
+                    : Math.Clamp((video.Width ?? 1280) * (video.Height ?? 720) * 4, 1000000, 16000000);
+                video.BitRate = videoBitrate;
+                source.Bitrate = videoBitrate + audioBitrate;
+                source.FallbackMaxStreamingBitrate = source.Bitrate;
                 return source;
             }
             catch (Exception error) when (!ct.IsCancellationRequested &&
