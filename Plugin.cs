@@ -13,8 +13,9 @@ public sealed class Configuration : BasePluginConfiguration
 {
     public bool EnableOneTouch { get; set; } = true;
     public bool EnableToonTales { get; set; } = true;
+    public string CloudstreamExtensions { get; set; } = "";
     public string StremioAddonUrls { get; set; } = "";
-    public bool HasEnabledProvider() => EnableOneTouch || EnableToonTales || EnableIptv || GetStremioAddons().Length > 0;
+    public bool HasEnabledProvider() => EnableOneTouch || EnableToonTales || EnableIptv || GetStremioAddons().Length > 0 || CloudstreamProvider.Enabled(this).Length > 0;
 
     internal Uri[] GetStremioAddons() => StremioAddonUrls
         .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -26,8 +27,12 @@ public sealed class Configuration : BasePluginConfiguration
 
 public sealed class ServiceRegistrator : IPluginServiceRegistrator
 {
-    public void RegisterServices(IServiceCollection services, IServerApplicationHost applicationHost) =>
+    public void RegisterServices(IServiceCollection services, IServerApplicationHost applicationHost)
+    {
+        services.AddSingleton<CloudstreamEngine>();
+        services.AddSingleton<CloudstreamProvider>();
         services.AddSingleton<IChannel, CloudChannel>();
+    }
 }
 
 public sealed class Plugin : BasePlugin<Configuration>, IHasWebPages

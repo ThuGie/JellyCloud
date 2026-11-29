@@ -21,7 +21,10 @@ if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
   # A retry keeps the previously published ZIP and its checksum.
   gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$temp"
 else
-  zip -q -j "$temp/$asset" "$temp/build/$assembly"
+  mkdir -p "$temp/package/cloudstream"
+  cp "$temp/build/$assembly" "$temp/package/"
+  bash .github/bundle-engine.sh "$temp/package/cloudstream"
+  (cd "$temp/package" && zip -q -r "$temp/$asset" "$assembly" cloudstream)
   gh release create "$tag" "$temp/$asset" --repo "$GITHUB_REPOSITORY" \
     --target "$GITHUB_SHA" --title "JellyCloud $version" \
     --notes "Automated build of `$GITHUB_SHA` for Jellyfin $abi."

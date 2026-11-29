@@ -1,0 +1,290 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using MediaBrowser.Model.Dto;
+using MediaBrowser.Model.MediaInfo;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Caching.Memory;
+
+namespace JellyCloud;
+
+public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
+{
+    private const string Repo = "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/builds/";
+    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 16 * 1024 * 1024
+    };
+    private static readonly MemoryCache Cache = new(new MemoryCacheOptions { SizeLimit = 128 });
+    private readonly SemaphoreSlim discovery = new(4);
+    private static readonly TimeSpan RpcDeadline = TimeSpan.FromSeconds(9);
+
+    internal static string[] Enabled(Configuration config) => config.CloudstreamExtensions
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Where(id => PackageName().IsMatch(id) && id is not ("." or ".."))
+        .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(100).ToArray();
+
+    internal async Task<CloudstreamSearch> SearchAsync(Configuration config, string term, CancellationToken ct)
+    {
+        var enabled = Enabled(config);
+        if (enabled.Length == 0) return new([], 0, 0, 0, engine.Status());
+        var watch = Stopwatch.StartNew();
+        using var searchTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        searchTimeout.CancelAfter(TimeSpan.FromSeconds(22));
+        var scope = searchTimeout.Token;
+        var host = await engine.StartAsync(string.Join('\n', enabled), scope);
+        var key = ("search", host, term.ToLowerInvariant());
+        if (Cache.TryGetValue<CloudstreamSearch>(key, out var cached) && cached is not null)
+            return cached with { Milliseconds = watch.ElapsedMilliseconds, Engine = engine.Status() };
+
+        var titles = new System.Collections.Concurrent.ConcurrentBag<CloudstreamTitle>();
+        int succeeded = 0;
+        var packages = await GetCatalogAsync(scope);
+        try
+        {
+            await Parallel.ForEachAsync(enabled, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = scope },
+                async (package, token) =>
+                {
+                    await discovery.WaitAsync(token);
+                    try
+                    {
+                        var extension = await LoadAsync(host, packages, package, token);
+                        var usable = false;
+                        foreach (var provider in extension.Providers.Take(4))
+                        {
+                            try
+                            {
+                                var reply = await host.CallAsync("search", new { provider, plugin = extension.Path, query = term }, RpcDeadline, token);
+                                usable = true;
+                                foreach (var item in CloudstreamJson.Items(reply, "items").Take(20))
+                                {
+                                    var title = MapTitle(item, package, provider);
+                                    if (title is not null) titles.Add(title);
+                                }
+                            }
+                            catch (Exception error) when (IsExpected(error, token)) { }
+                        }
+                        if (usable) Interlocked.Increment(ref succeeded);
+                    }
+                    catch (Exception error) when (IsExpected(error, token)) { }
+                    finally { discovery.Release(); }
+                });
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+
+        var ordered = titles.DistinctBy(item => (item.Package, item.Provider, item.Url))
+            .OrderBy(item => !item.Name.StartsWith(term, StringComparison.OrdinalIgnoreCase))
+            .ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase).Take(100).ToArray();
+        var result = new CloudstreamSearch(ordered, enabled.Length, succeeded, watch.ElapsedMilliseconds, engine.Status());
+        if (succeeded > 0)
+            Cache.Set(key, result, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(succeeded == enabled.Length ? 90 : 15) });
+        return result;
+    }
+
+    internal async Task<CloudstreamTitle[]> BrowseAsync(Configuration config, string package, CancellationToken ct)
+    {
+        var (host, extension) = await GetExtensionAsync(config, package, ct);
+        var titles = new List<CloudstreamTitle>();
+        foreach (var provider in extension.Providers.Take(4))
+        {
+            try
+            {
+                var payload = await host.CallAsync("mainPage", new { provider, plugin = extension.Path, page = 1 }, RpcDeadline, ct);
+                foreach (var item in CloudstreamJson.Items(payload, "sections").SelectMany(section => CloudstreamJson.Items(section, "items")).Take(30))
+                {
+                    var title = MapTitle(item, package, provider);
+                    if (title is not null) titles.Add(title);
+                }
+            }
+            catch (Exception error) when (IsExpected(error, ct)) { }
+        }
+        return titles.DistinctBy(item => (item.Provider, item.Url)).ToArray();
+    }
+
+    internal async Task<CloudstreamEpisode[]> EpisodesAsync(Configuration config, CloudstreamReference reference, CancellationToken ct)
+    {
+        var (host, extension) = await GetExtensionAsync(config, reference.Package, ct);
+        var result = await LoadTitleAsync(host, extension, reference, ct);
+        return CloudstreamJson.Items(result, "episodes").Select(item => new CloudstreamEpisode(
+            CloudstreamJson.Text(item, "data") ?? "", CloudstreamJson.Text(item, "name"),
+            CloudstreamJson.Number(item, "season"), CloudstreamJson.Number(item, "episode"),
+            CloudstreamJson.Text(item, "dub"))).Where(item => item.Data.Length is > 0 and <= 12000).Take(1000).ToArray();
+    }
+
+    internal async Task<MediaSourceInfo[]> StreamsAsync(Configuration config, CloudstreamReference reference, bool episode, CancellationToken ct)
+    {
+        var (host, extension) = await GetExtensionAsync(config, reference.Package, ct);
+        var data = episode ? reference.Value : CloudstreamJson.Text(await LoadTitleAsync(host, extension, reference, ct), "dataUrl");
+        if (string.IsNullOrWhiteSpace(data)) return [];
+        var payload = await host.CallAsync("loadLinks", new { provider = reference.Provider, plugin = extension.Path, data, timeoutMs = 18000 },
+            TimeSpan.FromSeconds(21), ct);
+        var results = new List<MediaSourceInfo>();
+        foreach (var link in CloudstreamJson.Items(payload, "links").Take(12))
+        {
+            if (CloudstreamJson.Property(link, "drm").ValueKind == JsonValueKind.Object ||
+                !Uri.TryCreate(CloudstreamJson.Text(link, "url"), UriKind.Absolute, out var url) ||
+                url.Scheme is not ("https" or "http") || url.UserInfo.Length > 0 || !url.IsDefaultPort
+                || !await StremioProvider.IsPublicMediaAsync(url, ct)) continue;
+
+            var kind = CloudstreamJson.Text(link, "type");
+            var extensionName = Path.GetExtension(url.AbsolutePath).ToLowerInvariant();
+            var container = kind switch
+            {
+                "M3U8" => "hls",
+                "DASH" => "dash",
+                "VIDEO" or null => extensionName switch { ".mp4" => "mp4", ".m3u8" => "hls", ".mkv" => "mkv", ".webm" => "webm", _ => null },
+                _ => null
+            };
+            if (container is null) continue;
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (CloudstreamJson.Text(link, "referer") is { Length: > 0 } referer && !referer.Contains('\r') && !referer.Contains('\n'))
+                headers["Referer"] = referer;
+            var upstream = CloudstreamJson.Property(link, "headers");
+            if (upstream.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var field in upstream.EnumerateObject())
+                {
+                    if ((field.Name.Equals("Referer", StringComparison.OrdinalIgnoreCase) ||
+                         field.Name.Equals("Origin", StringComparison.OrdinalIgnoreCase) ||
+                         field.Name.Equals("User-Agent", StringComparison.OrdinalIgnoreCase))
+                        && field.Value.ValueKind == JsonValueKind.String && field.Value.GetString() is { } value
+                        && !value.Contains('\r') && !value.Contains('\n'))
+                        headers[field.Name] = value;
+                }
+            }
+            results.Add(new MediaSourceInfo
+            {
+                Id = CloudChannel.MediaSourceId($"{reference.Package}|{reference.Provider}|{reference.Value}|{results.Count}"),
+                Name = CloudstreamJson.Text(link, "name") ?? reference.Provider,
+                Path = url.AbsoluteUri, Protocol = MediaProtocol.Http, IsRemote = true, Container = container,
+                SupportsDirectPlay = false, SupportsDirectStream = true, SupportsTranscoding = true,
+                RequiredHttpHeaders = headers
+            });
+        }
+        return results.DistinctBy(source => source.Path).ToArray();
+    }
+
+    private async Task<(EngineProcess Host, CloudstreamExtension Extension)> GetExtensionAsync(Configuration config, string package, CancellationToken ct)
+    {
+        var enabled = Enabled(config);
+        if (!enabled.Contains(package, StringComparer.Ordinal)) throw new InvalidDataException("Cloudstream extension is disabled.");
+        var host = await engine.StartAsync(string.Join('\n', enabled), ct);
+        return (host, await LoadAsync(host, await GetCatalogAsync(ct), package, ct));
+    }
+
+    private static Task<JsonElement> LoadTitleAsync(EngineProcess host, CloudstreamExtension extension, CloudstreamReference reference, CancellationToken ct) =>
+        host.CallAsync("load", new { provider = reference.Provider, plugin = extension.Path, url = reference.Value }, TimeSpan.FromSeconds(13), ct);
+
+    private async Task<CloudstreamExtension> LoadAsync(EngineProcess host, Dictionary<string, CloudstreamPackage> packages, string package, CancellationToken ct)
+    {
+        if (!packages.TryGetValue(package, out var entry)) throw new InvalidDataException("Cloudstream extension is not in the verified catalog.");
+        var key = package + ":" + entry.Hash;
+        var job = host.Extensions.GetOrAdd(key, _ => new Lazy<Task<CloudstreamExtension>>(() => DownloadAndLoadAsync(host, entry)));
+        try { return await job.Value.WaitAsync(ct); }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            host.Extensions.TryRemove(new KeyValuePair<string, Lazy<Task<CloudstreamExtension>>>(key, job));
+            throw;
+        }
+    }
+
+    private async Task<CloudstreamExtension> DownloadAndLoadAsync(EngineProcess host, CloudstreamPackage entry)
+    {
+        Directory.CreateDirectory(engine.Packages);
+        var path = Path.Combine(engine.Packages, $"{entry.Id}-{entry.Hash[..16]}.cs3");
+        if (!File.Exists(path) || !entry.Hash.Equals(Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(path))), StringComparison.OrdinalIgnoreCase))
+        {
+            var bytes = await Http.GetByteArrayAsync(entry.Url);
+            if (!entry.Hash.Equals(Convert.ToHexString(SHA256.HashData(bytes)), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Phisher package checksum did not match.");
+            var scratch = path + "." + Guid.NewGuid().ToString("N");
+            try
+            {
+                await File.WriteAllBytesAsync(scratch, bytes);
+                File.Move(scratch, path, overwrite: true);
+            }
+            finally { File.Delete(scratch); }
+        }
+
+        var result = await host.CallAsync("loadPlugin", new { path, url = entry.Url }, TimeSpan.FromSeconds(18), CancellationToken.None);
+        var providers = CloudstreamJson.Items(result, "providers").Select(item => CloudstreamJson.Text(item, "name"))
+            .OfType<string>().Where(name => name.Length is > 0 and <= 160).Distinct(StringComparer.Ordinal).ToArray();
+        return new(path, providers);
+    }
+
+    private static async Task<Dictionary<string, CloudstreamPackage>> GetCatalogAsync(CancellationToken ct)
+    {
+        if (Cache.TryGetValue<Dictionary<string, CloudstreamPackage>>("phisher", out var cached) && cached is not null) return cached;
+        using var doc = JsonDocument.Parse(await Http.GetByteArrayAsync(Repo + "plugins.json", ct));
+        var result = new Dictionary<string, CloudstreamPackage>(StringComparer.Ordinal);
+        foreach (var item in doc.RootElement.EnumerateArray())
+        {
+            var id = CloudstreamJson.Text(item, "internalName");
+            var url = CloudstreamJson.Text(item, "url");
+            var hash = CloudstreamJson.Text(item, "fileHash");
+            if (id is null || !PackageName().IsMatch(id) || id is "." or ".." || url != Repo + id + ".cs3"
+                || hash is null || !Hash().IsMatch(hash)) continue;
+            result.TryAdd(id, new(id, url, hash[7..]));
+        }
+        return Cache.Set("phisher", result, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10) });
+    }
+
+    private static CloudstreamTitle? MapTitle(JsonElement item, string package, string provider)
+    {
+        var name = CloudstreamJson.Text(item, "name");
+        var url = CloudstreamJson.Text(item, "url");
+        var type = CloudstreamJson.Text(item, "type") ?? "";
+        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(url) || url.Length > 5000) return null;
+        var image = Uri.TryCreate(CloudstreamJson.Text(item, "posterUrl"), UriKind.Absolute, out var poster)
+            && poster.Scheme == "https" && poster.UserInfo.Length == 0 ? poster.AbsoluteUri : null;
+        return new(name, url, type, CloudstreamJson.Number(item, "year"), image, package, provider);
+    }
+
+    internal static bool IsExpected(Exception error, CancellationToken ct) =>
+        error is HttpRequestException or IOException or InvalidDataException or InvalidOperationException
+            or NotSupportedException or TimeoutException or JsonException or UnauthorizedAccessException or System.ComponentModel.Win32Exception
+        || (error is OperationCanceledException && !ct.IsCancellationRequested);
+
+    [GeneratedRegex("^[A-Za-z0-9_.-]{1,100}$", RegexOptions.CultureInvariant)]
+    private static partial Regex PackageName();
+    [GeneratedRegex("^sha256-[A-Fa-f0-9]{64}$", RegexOptions.CultureInvariant)]
+    private static partial Regex Hash();
+}
+
+internal sealed record CloudstreamSearch(CloudstreamTitle[] Titles, int Enabled, int Succeeded, long Milliseconds, object Engine);
+internal sealed record CloudstreamTitle(string Name, string Url, string Type, int? Year, string? Poster, string Package, string Provider)
+{
+    public bool IsSeries => Type is not ("Movie" or "AnimeMovie" or "Live" or "LiveStream");
+}
+internal sealed record CloudstreamEpisode(string Data, string? Name, int? Season, int? Number, string? Dub);
+internal sealed record CloudstreamPackage(string Id, string Url, string Hash);
+internal sealed record CloudstreamExtension(string Path, string[] Providers);
+
+internal sealed record CloudstreamReference(string Package, string Provider, string Value)
+{
+    public string Encode(string prefix) => prefix + WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(this));
+
+    public static bool TryDecode(string? raw, string prefix, out CloudstreamReference reference)
+    {
+        reference = null!;
+        if (raw is null || !raw.StartsWith(prefix, StringComparison.Ordinal) || raw.Length > 20000) return false;
+        try
+        {
+            reference = JsonSerializer.Deserialize<CloudstreamReference>(WebEncoders.Base64UrlDecode(raw[prefix.Length..]))!;
+            return reference?.Package is { Length: > 0 and <= 100 } && reference.Provider is { Length: > 0 and <= 160 }
+                && reference.Value is { Length: > 0 and <= 12000 };
+        }
+        catch (Exception error) when (error is FormatException or JsonException) { return false; }
+    }
+}
+
+internal static class CloudstreamJson
+{
+    public static JsonElement Property(JsonElement element, string key) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(key, out var value) ? value : default;
+    public static string? Text(JsonElement element, string key) => Property(element, key) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
+    public static int? Number(JsonElement element, string key) => Property(element, key) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt32(out var number) ? number : null;
+    public static IEnumerable<JsonElement> Items(JsonElement element, string key) =>
+        Property(element, key) is { ValueKind: JsonValueKind.Array } array ? array.EnumerateArray().ToArray() : [];
+}

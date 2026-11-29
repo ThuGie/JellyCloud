@@ -153,6 +153,16 @@ internal sealed partial class StremioProvider
         throw new HttpRequestException("Add-on host is unavailable on a public address.");
     }
 
+    internal static async Task<bool> IsPublicMediaAsync(Uri uri, CancellationToken ct)
+    {
+        try
+        {
+            var addresses = await Dns.GetHostAddressesAsync(uri.Host, ct);
+            return addresses.Length > 0 && addresses.All(IsPublic);
+        }
+        catch (SocketException) { return false; }
+    }
+
     private static bool IsPublic(IPAddress address)
     {
         if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();

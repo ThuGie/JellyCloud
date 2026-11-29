@@ -13,7 +13,7 @@ namespace JellyCloud;
 [ApiController]
 [Route("JellyCloud")]
 [Authorize(Policy = Policies.RequiresElevation)]
-public sealed class JellyCloudController : ControllerBase
+public sealed class JellyCloudController(CloudstreamProvider cloudstream, CloudstreamEngine engine) : ControllerBase
 {
     private const string RawRepository = "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/";
     private static readonly HttpClient Github = new(new HttpClientHandler { AllowAutoRedirect = false })
@@ -29,6 +29,7 @@ public sealed class JellyCloudController : ControllerBase
         try
         {
             var catalog = await GetCatalog(cancellationToken);
+            var enabled = Plugin.Current is { } plugin ? CloudstreamProvider.Enabled(plugin.Configuration) : [];
             return Ok(catalog.Select(entry => new
             {
                 name = entry.GetProperty("name").GetString(),
@@ -36,6 +37,7 @@ public sealed class JellyCloudController : ControllerBase
                 description = entry.TryGetProperty("description", out var description) ? description.GetString() : null,
                 language = entry.TryGetProperty("language", out var language) ? language.GetString() : null,
                 version = entry.GetProperty("version").GetInt32(),
+                engineEnabled = enabled.Contains(entry.GetProperty("internalName").GetString(), StringComparer.Ordinal),
                 native = entry.GetProperty("internalName").GetString() is "IPTVPlayer" or "OneTouchTV" or "ToonTales" or "StremioAddon"
             }));
         }
@@ -112,6 +114,11 @@ public sealed class JellyCloudController : ControllerBase
                 .Select(title => new TitleMatch(title.Name, title.Type + (title.Year is null ? "" : " · " + title.Year), "Stremio Add-on")),
                 cancellationToken));
 
+        if (CloudstreamProvider.Enabled(config).Length > 0)
+            providers.Add(TrySearch(async () => (await cloudstream.SearchAsync(config, term, cancellationToken)).Titles
+                .Select(title => new TitleMatch(title.Name, title.Type + (title.Year is null ? "" : " · " + title.Year), title.Provider)),
+                cancellationToken));
+
         var results = await Task.WhenAll(providers);
         if (results.All(result => result is null))
             return Problem("The enabled providers could not be reached. Try again in a moment.", statusCode: 502);
@@ -122,10 +129,32 @@ public sealed class JellyCloudController : ControllerBase
             .Select(match => new { name = match.Name, group = match.Group, provider = match.Provider }));
     }
 
+    [HttpGet("Engine")]
+    public IActionResult EngineStatus() => Ok(engine.Status());
+
+    [HttpGet("Engine/Search")]
+    public async Task<IActionResult> EngineSearch([FromQuery, Required, StringLength(100, MinimumLength = 2)] string query, CancellationToken ct)
+    {
+        if (Plugin.Current?.Configuration is not { } config) return NotFound();
+        try
+        {
+            var result = await cloudstream.SearchAsync(config, query.Trim(), ct);
+            return Ok(new
+            {
+                enabled = result.Enabled, succeeded = result.Succeeded, milliseconds = result.Milliseconds, engine = result.Engine,
+                titles = result.Titles.Select(title => new { name = title.Name, provider = title.Provider, type = title.Type })
+            });
+        }
+        catch (Exception error) when (CloudstreamProvider.IsExpected(error, ct))
+        {
+            return Problem("The Cloudstream engine is unavailable. Check the Jellyfin logs.", statusCode: 502);
+        }
+    }
+
     private static async Task<TitleMatch[]?> TrySearch(Func<Task<IEnumerable<TitleMatch>>> search, CancellationToken ct)
     {
         try { return (await search()).Take(60).ToArray(); }
-        catch (Exception error) when (IsUpstreamError(error, ct) || error is ArgumentException or FormatException or CryptographicException)
+        catch (Exception error) when (IsUpstreamError(error, ct) || CloudstreamProvider.IsExpected(error, ct) || error is ArgumentException or FormatException or CryptographicException)
         {
             return null;
         }

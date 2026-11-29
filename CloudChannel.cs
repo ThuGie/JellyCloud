@@ -13,11 +13,11 @@ using Microsoft.Extensions.Logging;
 
 namespace JellyCloud;
 
-public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder encoder) : IChannel, IRequiresMediaInfoCallback, IHasCacheKey
+public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder encoder, CloudstreamProvider cloudstream) : IChannel, IRequiresMediaInfoCallback, IHasCacheKey
 {
     public string Name => "JellyCloud";
     public string Description => "Browse Cloudstream providers available in Jellyfin.";
-    public string DataVersion => "5";
+    public string DataVersion => "6";
     public string HomePageUrl => "https://github.com/phisher98/cloudstream-extensions-phisher";
     public ChannelParentalRating ParentalRating => ChannelParentalRating.Adult;
 
@@ -26,7 +26,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
     public string GetCacheKey(string? userId)
     {
         var config = Plugin.Current?.Configuration;
-        return PlaylistProvider.Key($"{config?.EnableOneTouch}|{config?.EnableToonTales}|{config?.EnableIptv}|{config?.PlaylistUrl}|{config?.SavedSearches}|{config?.StremioAddonUrls}");
+        return PlaylistProvider.Key($"{config?.EnableOneTouch}|{config?.EnableToonTales}|{config?.EnableIptv}|{config?.PlaylistUrl}|{config?.SavedSearches}|{config?.StremioAddonUrls}|{config?.CloudstreamExtensions}");
     }
 
     public InternalChannelFeatures GetChannelFeatures() => new()
@@ -56,6 +56,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
             if (config.EnableToonTales) root.Add(Folder("toon", "ToonTales · Cartoons"));
             if (config.EnableIptv) root.Add(Folder("provider", "IPTV Player"));
             if (addons.Length > 0) root.Add(Folder("stremio", "Stremio Add-ons"));
+            if (CloudstreamProvider.Enabled(config).Length > 0) root.Add(Folder("cs", "Cloudstream Extensions"));
             root.AddRange(searches.Select(value => Folder("search-" + PlaylistProvider.Key(value), value)));
             items = root;
         }
@@ -72,6 +73,25 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
                         IndexNumber = int.TryParse(episode.Number, out var number) ? number : null
                     })
                 : [];
+        }
+        else if (query.FolderId == "cs")
+        {
+            items = CloudstreamProvider.Enabled(config).Select(package => Folder("cs-provider:" + package, package));
+        }
+        else if (query.FolderId.StartsWith("cs-provider:", StringComparison.Ordinal))
+        {
+            items = (await cloudstream.BrowseAsync(config, query.FolderId[12..], cancellationToken)).Select(CloudstreamItem);
+        }
+        else if (CloudstreamReference.TryDecode(query.FolderId, "cs-show:", out var cloudShow))
+        {
+            items = (await cloudstream.EpisodesAsync(config, cloudShow, cancellationToken)).Select(episode => new ChannelItemInfo
+            {
+                Id = new CloudstreamReference(cloudShow.Package, cloudShow.Provider, episode.Data).Encode("cs-episode:"),
+                Name = (episode.Name ?? (episode.Number is { } number ? $"Episode {number}" : "Episode"))
+                    + (episode.Dub is { Length: > 0 } dub ? $" · {dub}" : ""),
+                Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video, ContentType = ChannelMediaContentType.Episode,
+                IndexNumber = episode.Number, ParentIndexNumber = episode.Season
+            });
         }
         else if (query.FolderId == "stremio")
         {
@@ -131,6 +151,10 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
 
             if (term is not null)
             {
+                if (CloudstreamProvider.Enabled(config).Length > 0)
+                    providers.Add(TryProviderItems("Cloudstream", async () =>
+                        (await cloudstream.SearchAsync(config, term, cancellationToken)).Titles.Select(CloudstreamItem).ToArray(),
+                        cancellationToken));
                 foreach (var addon in addons)
                 {
                     providers.Add(TryProviderItems("Stremio Add-on", async () =>
@@ -173,6 +197,11 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
 
         try
         {
+            var cloudEpisode = CloudstreamReference.TryDecode(id, "cs-episode:", out var cloudTitle);
+            if (cloudEpisode || CloudstreamReference.TryDecode(id, "cs-movie:", out cloudTitle))
+                return await ProbeVideoAsync(await cloudstream.StreamsAsync(config, cloudTitle, cloudEpisode, cancellationToken),
+                    cancellationToken);
+
             if (id.StartsWith("ott-movie:", StringComparison.Ordinal))
             {
                 if (!config.EnableOneTouch) return [];
@@ -222,6 +251,21 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
 
     internal static string MediaSourceId(string identity) =>
         new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(identity)).AsSpan(0, 16)).ToString("N");
+
+    private static ChannelItemInfo CloudstreamItem(CloudstreamTitle title)
+    {
+        var reference = new CloudstreamReference(title.Package, title.Provider, title.Url);
+        var item = title.IsSeries
+            ? Folder(reference.Encode("cs-show:"), title.Name)
+            : new ChannelItemInfo
+            {
+                Id = reference.Encode("cs-movie:"), Name = title.Name, Type = ChannelItemType.Media,
+                MediaType = ChannelMediaType.Video, ContentType = ChannelMediaContentType.Movie
+            };
+        item.ImageUrl = title.Poster;
+        item.ProductionYear = title.Year;
+        return item;
+    }
 
     private static string AddonRef(string prefix, Uri addon, string type, string id) =>
         $"{prefix}|{PlaylistProvider.Key(addon.AbsoluteUri)}|{type}|{id}";
@@ -321,7 +365,8 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
     }
 
     private static bool IsProviderError(Exception error, CancellationToken ct) =>
-        error is HttpRequestException or InvalidDataException or ArgumentException or System.Text.Json.JsonException
+        CloudstreamProvider.IsExpected(error, ct)
+        || error is HttpRequestException or InvalidDataException or ArgumentException or System.Text.Json.JsonException
             or System.Security.Cryptography.CryptographicException or FormatException
         || (error is OperationCanceledException && !ct.IsCancellationRequested);
 

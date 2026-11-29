@@ -90,7 +90,7 @@
     </section>
     <section class="jc-panel" data-section="catalog" aria-labelledby="jc-catalog-heading" hidden>
         <h2 id="jc-catalog-heading">Phisher catalog</h2>
-        <p>Inspect published packages and see which providers have a native Jellyfin port.</p>
+        <p>Enable the extensions you want to search. These packages run under the Jellyfin server account.</p>
         <label class="jc-field">Filter extensions<input id="jc-filter" type="search"></label>
         <ul class="jc-results" id="jc-catalog-results"></ul>
     </section>
@@ -107,6 +107,7 @@
     const saveSearch = find('#jc-save-search');
     const status = find('#jc-status');
     let catalog;
+    let settingsBusy = false;
     let searched = '';
 
     const say = (message) => { status.textContent = message; };
@@ -129,7 +130,7 @@
             [entry.name, entry.language, entry.description].some((field) => (field || '').toLowerCase().includes(term)));
         results.sort((left, right) => Number(right.native) - Number(left.native) || left.name.localeCompare(right.name));
         find('#jc-catalog-results').replaceChildren(...results.map((entry) => {
-            const li = row(entry.name, [entry.native ? 'Native port available' : 'Inspection only', entry.language, 'v' + entry.version].filter(Boolean).join(' · '));
+            const li = row(entry.name, [entry.engineEnabled ? 'Engine enabled' : (entry.native ? 'Native port available' : 'Engine available'), entry.language, 'v' + entry.version].filter(Boolean).join(' · '));
             const button = element('button', 'Inspect .cs3');
             button.type = 'button';
             button.className = 'jc-action';
@@ -152,7 +153,35 @@
                     button.disabled = false;
                 }
             });
-            li.append(button);
+            const enable = element('button', entry.engineEnabled ? 'Disable engine' : 'Enable engine');
+            enable.type = 'button';
+            enable.className = 'jc-action';
+            enable.setAttribute('aria-label', (entry.engineEnabled ? 'Disable ' : 'Enable ') + entry.name + ' in the engine');
+            enable.addEventListener('click', async () => {
+                if (settingsBusy) return;
+                settingsBusy = true;
+                enable.disabled = true;
+                try {
+                    const cfg = await ApiClient.getPluginConfiguration(id);
+                    const selected = new Set((cfg.CloudstreamExtensions || '').split('\n').filter(Boolean));
+                    if (selected.has(entry.id)) selected.delete(entry.id);
+                    else selected.add(entry.id);
+                    cfg.CloudstreamExtensions = [...selected].sort().join('\n');
+                    await ApiClient.updatePluginConfiguration(id, cfg);
+                    entry.engineEnabled = selected.has(entry.id);
+                    updateCatalog();
+                    say(entry.name + (entry.engineEnabled ? ' enabled.' : ' disabled.'));
+                } catch {
+                    say('Could not change this extension. Try again.');
+                } finally {
+                    enable.disabled = false;
+                    settingsBusy = false;
+                }
+            });
+            const actions = element('div', '');
+            actions.className = 'jc-actions';
+            actions.append(enable, button);
+            li.append(actions);
             return li;
         }));
         say(results.length ? results.length + ' extensions' : 'No matching extensions.');
@@ -221,16 +250,21 @@
             form.elements.saved.focus();
             return;
         }
+        if (settingsBusy) return;
+        settingsBusy = true;
         saveSettings.disabled = true;
         saveSearch.disabled = true;
         try {
+            const current = await ApiClient.getPluginConfiguration(id);
             await ApiClient.updatePluginConfiguration(id, {
+                ...current,
                 EnableOneTouch: form.elements.oneTouch.checked, EnableToonTales: form.elements.toonTales.checked, EnableIptv: form.elements.enabled.checked, PlaylistUrl: playlist, StremioAddonUrls: manifests.join('\n'), SavedSearches: searches.join('\n')
             });
             say('Settings saved.');
         } catch {
             say('Could not save settings. Try again.');
         } finally {
+            settingsBusy = false;
             saveSettings.disabled = false;
             saveSearch.disabled = false;
         }
@@ -260,6 +294,8 @@
     });
 
     saveSearch.addEventListener('click', async () => {
+        if (settingsBusy) return;
+        settingsBusy = true;
         saveSearch.disabled = true;
         try {
             const config = await ApiClient.getPluginConfiguration(id);
@@ -287,6 +323,7 @@
         } catch {
             say('Could not save this search. Try again.');
         } finally {
+            settingsBusy = false;
             saveSearch.disabled = false;
         }
     });

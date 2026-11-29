@@ -1,6 +1,6 @@
 # JellyCloud
 
-JellyCloud adds a video channel and a settings page to Jellyfin Server **12.4.0**. The release contains one .NET plugin assembly.
+JellyCloud adds a video channel and a settings page to Jellyfin Server **12.4.0**. The Linux release bundles a Cloudstream engine and Java runtime for x64 and arm64. Native providers work independently of the engine.
 
 ## Install from the Jellyfin catalog
 
@@ -26,9 +26,13 @@ After restart, open **JellyCloud → OneTouchTV · Movies & Series** in your lib
 - **Stremio Add-on** searches and browses configured public HTTPS add-on manifests and plays direct video streams. Enter manifest URLs in Provider settings. Add-ons that require torrent, external-player, or platform-specific playback need additional support.
 - **IPTV Player** optionally implements Phisher's M3U browsing and station-name search in C#. It uses Phisher's playlist by default and accepts a custom HTTPS extended M3U playlist. Playback depends on the upstream stream and the Jellyfin client.
 - **Find a title** searches enabled providers. **Open results in Jellyfin** opens the matching shared channel folder. Jellyfin's global search behavior is unchanged.
-- **Phisher catalog** lists published extensions. **Inspect .cs3** reads the manifest and verifies its published SHA-256 checksum when available. The plugin does not execute Android DEX bytecode. Each additional playable provider requires a native port.
+- **Phisher catalog** lists published extensions. **Enable engine** opts individual packages into server-side search and channel browsing. The engine checks the published package SHA-256 before loading. Headless compatibility varies by extension. Android UI, WebView-driven extractors, torrents, and DRM playback are outside this release.
 
 A public fork retains [the OneTouchTV Kotlin source](https://github.com/pelemID/StreamPlayID/tree/701a5890864b664feecc8349ad30c76612e2df39/OneTouchTV) and [IPTV Player's Kotlin source](https://github.com/pelemID/StreamPlayID/blob/701a5890864b664feecc8349ad30c76612e2df39/IPTVPlayer/src/main/kotlin/com/Phisher98/IPTVPlayer.kt).
+
+## Cloudstream runtime
+
+The release bundles the [SkyStream CS3 engine](https://github.com/akashdh11/skystream/tree/f5523ae07d729b579be30976df8783a0b98c4559/packages/cs3_engine) and Temurin Java. It starts only when a selected extension is used. Search uses up to four extension tasks concurrently, caches results for up to 90 seconds, and returns partial results at the deadline. Extensions execute as the Jellyfin OS user. Only enable packages you trust.
 
 ## Build
 
