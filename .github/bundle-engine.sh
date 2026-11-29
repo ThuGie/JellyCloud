@@ -18,6 +18,8 @@ gh api "repos/akashdh11/skystream/git/trees/$revision?recursive=1" \
       [[ "$(git hash-object "$engine/$name")" == "$2" ]]
     ' jellycloud-engine
 test -f "$engine/engine-jvm.jar"
+python3 .github/patch-engine.py "$engine"
+cp .github/patch-engine.py "$target/"
 
 curl -fsSL --retry 3 "$root/packages/cs3_engine/LICENSE" -o "$target/SkyStream-LICENSE"
 cat > "$target/SOURCE.txt" <<EOF
