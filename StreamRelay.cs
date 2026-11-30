@@ -18,21 +18,24 @@ public sealed class StreamRelay(IServerApplicationHost host)
     internal sealed class Session(Uri root, Dictionary<string,string> headers, string local, bool rootPlaylist = false)
     {
         public Uri Root { get; } = root;
-        public bool IsPlaylist(Uri uri) => (rootPlaylist && uri == Root) || uri.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
+        public bool IsPlaylist(Uri uri) => (rootPlaylist && uri == Root) || Playlists.ContainsKey(uri.AbsoluteUri) || uri.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
         public Dictionary<string,string> Headers { get; } = headers;
         public string Local { get; } = local;
         public DateTimeOffset Created { get; } = DateTimeOffset.UtcNow;
         public DateTimeOffset Accessed { get; set; } = DateTimeOffset.UtcNow;
         public ConcurrentDictionary<string,Uri> Resources { get; } = new();
-        public string Link(Uri uri)
+        public ConcurrentDictionary<string,bool> Playlists { get; } = new();
+        public string Link(Uri uri, bool playlist = false)
         {
             if (uri.Scheme == "data") return uri.AbsoluteUri;
             if (uri.Scheme is not ("http" or "https")) throw new InvalidDataException("Unsupported stream resource.");
             var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(uri.AbsoluteUri)).AsSpan(0,16));
             if (Resources.Count >= 16384 && !Resources.ContainsKey(key)) throw new InvalidDataException("Stream playlist is too large.");
             Resources[key] = uri;
+            if (playlist) Playlists[uri.AbsoluteUri] = true;
             var extension = Path.GetExtension(uri.AbsolutePath).ToLowerInvariant();
             if (!new[] { ".m3u8", ".ts", ".m4s", ".mp4", ".aac", ".mp3", ".vtt", ".webvtt", ".key" }.Contains(extension)) extension = ".ts";
+            if (playlist) extension = ".m3u8";
             return Local + "/" + key + "/file" + extension;
         }
     }
@@ -68,11 +71,17 @@ public sealed class StreamRelay(IServerApplicationHost host)
     }
     internal static string Rewrite(Session session, Uri origin, string playlist)
     {
+        var nextPlaylist = false;
         return string.Join('\n', playlist.Split('\n').Select(line => {
             var trimmed = line.Trim();
             if (trimmed.Length == 0) return line;
-            if (trimmed.StartsWith('#')) return Regex.Replace(line, "URI=\"([^\"]+)\"", match => "URI=\"" + session.Link(new Uri(origin, match.Groups[1].Value)) + "\"");
-            return session.Link(new Uri(origin, trimmed));
+            if (trimmed.StartsWith('#')) {
+                if (trimmed.StartsWith("#EXT-X-STREAM-INF:", StringComparison.Ordinal)) nextPlaylist = true;
+                var playlistUri = trimmed.StartsWith("#EXT-X-MEDIA:", StringComparison.Ordinal) && trimmed.Contains("TYPE=AUDIO", StringComparison.Ordinal)
+                    || trimmed.StartsWith("#EXT-X-I-FRAME-STREAM-INF:", StringComparison.Ordinal);
+                return Regex.Replace(line, "URI=\"([^\"]+)\"", match => "URI=\"" + session.Link(new Uri(origin, match.Groups[1].Value), playlistUri) + "\"");
+            }
+            var resource = session.Link(new Uri(origin, trimmed), nextPlaylist); nextPlaylist = false; return resource;
         }));
     }
 }

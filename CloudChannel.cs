@@ -281,7 +281,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
         }
     }
 
-    private static async Task<MediaSourceInfo[]?> NativeOneTouchAsync(Configuration config, CloudstreamReference reference, bool episode, CancellationToken ct)
+    internal static async Task<MediaSourceInfo[]?> NativeOneTouchAsync(Configuration config, CloudstreamReference reference, bool episode, CancellationToken ct)
     {
         if (reference.Package != "OneTouchTV" || (!config.EnableOneTouch && !CloudstreamProvider.Enabled(config).Contains("OneTouchTV"))
             || !Uri.TryCreate(reference.Value, UriKind.Absolute, out var url) || url.Host != "api3.devcorp.me") return null;
