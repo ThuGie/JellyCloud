@@ -304,7 +304,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
         item.ProductionYear = title.Year;
         item.Overview = title.Overview;
         item.Genres = (title.Genres ?? []).ToList();
-        if (title.Ids is not null) foreach (var id in title.Ids) item.ProviderIds[id.Key] = id.Value;
+        if (title.Ids is not null) foreach (var id in title.Ids) item.ProviderIds[CatalogIdentity.ProviderKey(id.Key)] = id.Value;
         return item;
     }
 

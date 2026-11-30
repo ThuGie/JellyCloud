@@ -57,7 +57,11 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
             selected.Overview = string.IsNullOrWhiteSpace(metadata.Overview) ? selected.Overview : metadata.Overview;
             selected.ProductionYear = metadata.Year ?? selected.ProductionYear;
             if (metadata.Genres is { Length: > 0 }) selected.Genres = metadata.Genres;
-            if (metadata.Ids is not null) foreach (var external in metadata.Ids) selected.ProviderIds[external.Key] = external.Value;
+            if (metadata.Ids is not null) foreach (var external in metadata.Ids) {
+                var canonical = CatalogIdentity.ProviderKey(external.Key);
+                selected.ProviderIds.Remove(external.Key);
+                selected.ProviderIds[canonical] = external.Value;
+            }
             selected.ProviderIds["JellyCloudIndex"] = entry.Id;
             var poster = CatalogIdentity.Image(metadata.Poster);
             var image = selected.GetImagePath(MediaBrowser.Model.Entities.ImageType.Primary);

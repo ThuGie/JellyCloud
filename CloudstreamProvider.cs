@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -9,7 +10,7 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace JellyCloud;
 
-public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
+public sealed partial class CloudstreamProvider(CloudstreamEngine engine, Microsoft.Extensions.Logging.ILogger<CloudstreamProvider> logger)
 {
     private const string Repo = "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/builds/";
     private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false })
@@ -161,11 +162,17 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
     {
         var (host, extension) = await GetExtensionAsync(config, reference.Package, ct);
         var data = episode ? reference.Value : CloudstreamJson.Text(await LoadTitleAsync(host, extension, reference, ct), "dataUrl");
-        if (string.IsNullOrWhiteSpace(data)) return [];
+        if (string.IsNullOrWhiteSpace(data)) {
+            logger.LogWarning("JellyCloud {Provider} supplied no playback data for this title.", reference.Provider);
+            return [];
+        }
         var payload = await host.CallAsync("loadLinks", new { provider = reference.Provider, plugin = extension.Path, data, timeoutMs = 18000 },
             TimeSpan.FromSeconds(21), ct);
         var results = new List<MediaSourceInfo>();
-        foreach (var link in CloudstreamJson.Items(payload, "links").Take(12))
+        var extracted = CloudstreamJson.Items(payload, "links").Take(24).ToArray();
+        logger.LogInformation("JellyCloud {Provider} extracted {Count} playback links ({Kinds}).", reference.Provider, extracted.Length,
+            string.Join(", ", extracted.Select(link => CloudstreamJson.Text(link, "type") ?? "inferred").Distinct()));
+        foreach (var link in extracted)
         {
             if (CloudstreamJson.Property(link, "drm").ValueKind == JsonValueKind.Object ||
                 !Uri.TryCreate(CloudstreamJson.Text(link, "url"), UriKind.Absolute, out var url) ||

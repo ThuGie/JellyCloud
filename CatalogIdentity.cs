@@ -12,6 +12,10 @@ internal static class CatalogIdentity
 
     internal static string[] GenresFromSection(string? section) => KnownGenres.Where(genre => Regex.IsMatch(section ?? "", @"\b" + Regex.Escape(genre) + @"\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)).ToArray();
 
+    internal static string ProviderKey(string key) => key.ToLowerInvariant() switch {
+        "tmdb" => "Tmdb", "imdb" => "Imdb", "tvdb" => "Tvdb", "tmdbcollection" => "TmdbCollection", _ => key
+    };
+
     internal static string? Image(string? value) => string.IsNullOrWhiteSpace(value) ? null : Regex.Replace(value, @"(https://image\.tmdb\.org/t/p/[^/]+/)/+", "$1");
 
     internal static string CleanName(string? name)
