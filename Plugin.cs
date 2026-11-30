@@ -11,6 +11,7 @@ namespace JellyCloud;
 
 public sealed class Configuration : BasePluginConfiguration
 {
+    public bool FallbackToLibrary { get; set; } = true;
     public bool EnableCatalogMetadata { get; set; } = true;
     public int CatalogMetadataPerDay { get; set; } = 2000;
     public bool EnableCatalogIndex { get; set; } = true;

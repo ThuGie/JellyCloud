@@ -38,6 +38,26 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
         var available = await channels.GetChannelsInternalAsync(new ChannelQuery { UserId = userId });
         var channel = available.Items.FirstOrDefault(item => item.Name == "JellyCloud");
         if (channel is null) return Forbid();
+        if (!enriched.IsSeries && config.FallbackToLibrary && enriched.Ids is not null) {
+            var tmdb = enriched.Ids.FirstOrDefault(id => id.Key.Equals("tmdb", StringComparison.OrdinalIgnoreCase)).Value;
+            if (!string.IsNullOrWhiteSpace(tmdb)) {
+                var candidates = library.GetItemList(new InternalItemsQuery(users.GetUserById(userId)) {
+                    Recursive = true, IncludeItemTypes = [Jellyfin.Data.Enums.BaseItemKind.Movie], SearchTerm = enriched.Name, Limit = 50
+                });
+                var local = candidates.FirstOrDefault(item => item.ChannelId == Guid.Empty && item.ProviderIds.Any(id =>
+                    id.Key.Equals("tmdb", StringComparison.OrdinalIgnoreCase) && id.Value == tmdb));
+                if (local is not null) {
+                    try {
+                        var streams = await cloudstream.StreamsAsync(config, new(entry.Title.Package, entry.Title.Provider, entry.Title.Url), false, ct);
+                        if (streams.Length == 0) return Ok(new { id = local.Id.ToString("N"), isFolder = false,
+                            notice = "This provider returned no HTTP video. Opening your matching Jellyfin library copy." });
+                    } catch (Exception error) when (CloudstreamProvider.IsExpected(error, ct)) {
+                        return Ok(new { id = local.Id.ToString("N"), isFolder = false,
+                            notice = "This provider is unavailable. Opening your matching Jellyfin library copy." });
+                    }
+                }
+            }
+        }
         await OpenLock.WaitAsync(ct);
         try {
             var externalId = "indexed-open:" + entry.Id;
