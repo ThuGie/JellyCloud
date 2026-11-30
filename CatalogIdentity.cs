@@ -12,6 +12,8 @@ internal static class CatalogIdentity
 
     internal static string[] GenresFromSection(string? section) => KnownGenres.Where(genre => Regex.IsMatch(section ?? "", @"\b" + Regex.Escape(genre) + @"\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)).ToArray();
 
+    internal static string? Image(string? value) => string.IsNullOrWhiteSpace(value) ? null : Regex.Replace(value, @"(https://image\.tmdb\.org/t/p/[^/]+/)/+", "$1");
+
     internal static string CleanName(string? name)
     {
         var cleaned = Regex.Replace(name ?? "", @"\s*[\[(](?:(?:19|20)\d{2}|(?:(?:720p|1080p|2160p|4k|uhd|hd|hdr|web-dl|bluray|dubbed|subbed|dual audio|multi audio|english|hindi|japanese|korean)[\s,+/_-]*)+)[\])]", "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -60,7 +62,10 @@ internal static class CatalogIdentity
             {
                 var artwork = poster.Host.EndsWith("tmdb.org", StringComparison.OrdinalIgnoreCase) ? Path.GetFileName(poster.AbsolutePath) : poster.GetLeftPart(UriPartial.Path);
                 var key = "poster:" + artwork + ":" + CatalogIndex.Normalize(plain) + ":" + Year(items[i]);
-                if (identities.TryGetValue(key, out var other)) Join(i, other); else identities[key] = i;
+                if (identities.TryGetValue(key, out var other)) {
+                    var left = title.Ids; var right = items[other].Title.Ids;
+                    if (left is null || right is null || !left.Any(id => right.TryGetValue(id.Key, out var value) && value != id.Value)) Join(i, other);
+                } else identities[key] = i;
             }
         }
         return Enumerable.Range(0, items.Length).GroupBy(i => Root(i)).Select(group => group.Select(i => items[i]).GroupBy(item => items[group.Key].Id).Single());

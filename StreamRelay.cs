@@ -31,7 +31,9 @@ public sealed class StreamRelay(IServerApplicationHost host)
             var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(uri.AbsoluteUri)).AsSpan(0,16));
             if (Resources.Count >= 16384 && !Resources.ContainsKey(key)) throw new InvalidDataException("Stream playlist is too large.");
             Resources[key] = uri;
-            return Local + "/" + key + "/file" + (uri.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) ? ".m3u8" : ".bin");
+            var extension = Path.GetExtension(uri.AbsolutePath).ToLowerInvariant();
+            if (!new[] { ".m3u8", ".ts", ".m4s", ".mp4", ".aac", ".mp3", ".vtt", ".webvtt", ".key" }.Contains(extension)) extension = ".ts";
+            return Local + "/" + key + "/file" + extension;
         }
     }
     private readonly ConcurrentDictionary<string,Session> sessions = new();

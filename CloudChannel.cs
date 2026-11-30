@@ -276,7 +276,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
                 Id = reference.Encode("cs-movie:"), Name = title.Name, Type = ChannelItemType.Media,
                 MediaType = ChannelMediaType.Video, ContentType = ChannelMediaContentType.Movie
             };
-        item.ImageUrl = title.Poster;
+        item.ImageUrl = CatalogIdentity.Image(title.Poster);
         item.ProductionYear = title.Year;
         item.Overview = title.Overview;
         item.Genres = (title.Genres ?? []).ToList();

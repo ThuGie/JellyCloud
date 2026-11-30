@@ -68,7 +68,7 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
         var first = group.First();
         var sources = group.DistinctBy(item => item.Title.Package + "\n" + item.Title.Provider + "\n" + item.Title.Url).ToArray();
         return new { id = first.Id, name = CatalogIdentity.CleanName(first.Title.Name), type = group.Any(item => item.Title.IsSeries) ? "Series" : "Movie", year = group.Select(CatalogIdentity.Year).FirstOrDefault(year => year.HasValue),
-            poster = sources.Select(item => item.Title.Poster).FirstOrDefault(poster => !string.IsNullOrEmpty(poster)),
+            poster = CatalogIdentity.Image(sources.Select(item => item.Title.Poster).FirstOrDefault(poster => !string.IsNullOrEmpty(poster))),
             overview = sources.Select(item => item.Title.Overview).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)),
             genres = sources.SelectMany(item => item.Title.Genres ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToArray(),
             provider = string.Join(", ", sources.Select(item => item.Title.Provider).Distinct()),

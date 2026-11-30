@@ -140,6 +140,7 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
         return title with {
             Name = CloudstreamJson.Text(detail, "name") ?? title.Name, Type = type is { Length: > 0 } ? type : title.Type,
             Year = CloudstreamJson.Number(detail, "year") ?? title.Year,
+            Poster = CatalogIdentity.Image(CloudstreamJson.Text(detail, "posterUrl")) ?? title.Poster,
             Genres = CatalogIdentity.Genres(CloudstreamJson.Property(detail, "tags")),
             Overview = CloudstreamJson.Text(detail, "plot") ?? title.Overview,
             Ids = ids.Count > 0 ? ids : title.Ids, MetadataChecked = DateTimeOffset.UtcNow
