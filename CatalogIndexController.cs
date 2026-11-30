@@ -61,28 +61,16 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
         return NotFound();
     }
 
-    private static string NameKey(IndexedTitle item) => CatalogIndex.Normalize(
-        System.Text.RegularExpressions.Regex.Replace(item.Title.Name, @"\s*\((?:19|20)\d{2}\)\s*$", ""))
-        ;
-
-    private static int? Year(IndexedTitle item)
-    {
-        var match = System.Text.RegularExpressions.Regex.Match(item.Title.Name, @"\((?<year>(?:19|20)\d{2})\)\s*$");
-        return item.Title.Year ?? (match.Success ? int.Parse(match.Groups["year"].Value) : null);
-    }
-
-    private static IEnumerable<IGrouping<string, IndexedTitle>> Groups(IEnumerable<IndexedTitle> items) =>
-        items.GroupBy(NameKey).SelectMany(group => {
-            var years = group.Select(Year).OfType<int>().Distinct().ToArray();
-            return group.GroupBy(item => CloudChannel.MediaSourceId(group.Key + "|" + (years.Length == 1 ? years[0] : Year(item))));
-        });
+    private static IEnumerable<IGrouping<string, IndexedTitle>> Groups(IEnumerable<IndexedTitle> items) => CatalogIdentity.Groups(items);
 
     private object Describe(IGrouping<string, IndexedTitle> group)
     {
         var first = group.First();
         var sources = group.DistinctBy(item => item.Title.Package + "\n" + item.Title.Provider + "\n" + item.Title.Url).ToArray();
-        return new { id = group.Key, name = first.Title.Name, type = group.Any(item => item.Title.IsSeries) ? "Series" : "Movie", year = group.Select(Year).FirstOrDefault(year => year.HasValue),
+        return new { id = first.Id, name = CatalogIdentity.CleanName(first.Title.Name), type = group.Any(item => item.Title.IsSeries) ? "Series" : "Movie", year = group.Select(CatalogIdentity.Year).FirstOrDefault(year => year.HasValue),
             poster = sources.Select(item => item.Title.Poster).FirstOrDefault(poster => !string.IsNullOrEmpty(poster)),
+            overview = sources.Select(item => item.Title.Overview).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)),
+            genres = sources.SelectMany(item => item.Title.Genres ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToArray(),
             provider = string.Join(", ", sources.Select(item => item.Title.Provider).Distinct()),
             sources = sources.Select(item => new { id = item.Id, provider = item.Title.Provider, package = item.Title.Package }) };
     }
@@ -106,22 +94,31 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
     }
 
     [HttpGet]
-    public IActionResult Browse([FromQuery] string? query, [FromQuery] string? provider, [FromQuery] string? media, [FromQuery] int skip = 0, [FromQuery] int limit = 48)
+    public IActionResult Browse([FromQuery] string? query, [FromQuery] string? provider, [FromQuery] string? media, [FromQuery] int skip = 0, [FromQuery] int limit = 48, [FromQuery] string? genre = null, [FromQuery] string? sort = null)
     {
         if (Plugin.Current?.Configuration is not { } config) return NotFound();
         if (query?.Length > 100 || provider?.Length > 100) return BadRequest();
         var selected = Groups(index.Filter(config, query, provider))
-            .Where(group => string.IsNullOrEmpty(media) || (group.Any(item => item.Title.IsSeries) ? "Series" : "Movie") == media).ToArray();
+            .Where(group => string.IsNullOrEmpty(media) || (group.Any(item => item.Title.IsSeries) ? "Series" : "Movie") == media)
+            .Where(group => string.IsNullOrWhiteSpace(genre) || group.Any(item => (item.Title.Genres ?? []).Contains(genre, StringComparer.OrdinalIgnoreCase)));
+        var ordered = sort switch {
+            "latest" => selected.OrderByDescending(group => group.Select(CatalogIdentity.Year).Max() ?? 0).ThenBy(group => group.First().Title.Name),
+            "added" => selected.OrderByDescending(group => group.Min(item => item.Seen)),
+            _ => selected.OrderBy(group => group.First().Title.Name, StringComparer.OrdinalIgnoreCase)
+        };
+        var all = ordered.ToArray();
         var enabled = CloudstreamProvider.Enabled(config);
         return Ok(new
         {
-            total = selected.Length, updated = index.Snapshot.Updated, refreshing = index.Refreshing,
+            total = all.Length, updated = index.Snapshot.Updated, refreshing = index.Refreshing,
+            genres = index.Filter(config, null, provider).SelectMany(item => item.Title.Genres ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToArray(),
+            metadata = new { enriched = index.Filter(config, null, provider).Count(item => item.Title.MetadataChecked is not null), enabled = config.EnableCatalogMetadata },
             providers = enabled.Select(package => index.Snapshot.Providers.FirstOrDefault(state => state.Package == package)
                 ?? new IndexedProvider(package, 0, 0, "Queued for indexing", DateTimeOffset.MinValue)).Select(item => new
             {
                 name = item.Package, pages = item.Pages, found = item.Found, state = item.State, updated = item.Checked
             }),
-            items = selected.Skip(Math.Max(0, skip)).Take(Math.Clamp(limit, 1, 100)).Select(Describe)
+            items = all.Skip(Math.Max(0, skip)).Take(Math.Clamp(limit, 1, 100)).Select(Describe)
         });
     }
 }

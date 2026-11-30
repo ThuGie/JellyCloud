@@ -55,9 +55,15 @@ public sealed class CatalogIndex : BackgroundService
     {
         foreach (var title in titles)
         {
-            if (discovered.Count >= 10000) break;
+            if (discovered.Count >= 100000) break;
             var id = CloudChannel.MediaSourceId(title.Package + "\n" + title.Provider + "\n" + title.Url);
-            discovered[id] = new(id, title, DateTimeOffset.UtcNow);
+            var previous = discovered.GetValueOrDefault(id) ?? Snapshot.Titles.FirstOrDefault(item => item.Id == id);
+            var merged = title;
+            if (previous?.Title.MetadataChecked is not null && title.MetadataChecked is null)
+                merged = title with { Name = previous.Title.Name, Type = previous.Title.Type, Year = title.Year ?? previous.Title.Year,
+                    Genres = (title.Genres ?? []).Concat(previous.Title.Genres ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                    Overview = previous.Title.Overview, Ids = previous.Title.Ids, MetadataChecked = previous.Title.MetadataChecked, JellyfinChecked = previous.Title.JellyfinChecked };
+            discovered[id] = new(id, merged, previous?.Seen ?? DateTimeOffset.UtcNow);
         }
         await SaveDiscoveredAsync(ct);
     }
@@ -124,7 +130,7 @@ public sealed class CatalogIndex : BackgroundService
                             var id = CloudChannel.MediaSourceId(title.Package + "\n" + title.Provider + "\n" + title.Url);
                             if (!seen.Add(id)) continue;
                             fresh++;
-                            titles[id] = new(id, title, DateTimeOffset.UtcNow);
+                            titles[id] = new(id, title, titles.GetValueOrDefault(id)?.Seen ?? DateTimeOffset.UtcNow);
                         }
                         added += fresh;
                         if (results.Length == 0) { state = "No more browse results"; break; }

@@ -115,10 +115,11 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
             try
             {
                 var payload = await host.CallAsync("mainPage", new { provider, plugin = extension.Path, page }, RpcDeadline, ct);
-                foreach (var item in CloudstreamJson.Items(payload, "sections").SelectMany(section => CloudstreamJson.Items(section, "items")).Take(300))
+                foreach (var section in CloudstreamJson.Items(payload, "sections"))
+                foreach (var item in CloudstreamJson.Items(section, "items").Take(300))
                 {
                     var title = MapTitle(item, package, provider);
-                    if (title is not null) titles.Add(title);
+                    if (title is not null) titles.Add(title with { Genres = CatalogIdentity.GenresFromSection(CloudstreamJson.Text(section, "name")) });
                 }
             }
             catch (Exception error) when (IsExpected(error, ct)) { }
@@ -128,10 +129,21 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
 
     internal async Task<CloudstreamTitle> ClassifyAsync(Configuration config, CloudstreamTitle title, CancellationToken ct)
     {
+        if (title.MetadataChecked > DateTimeOffset.UtcNow.AddDays(-7)) return title;
         var (host, extension) = await GetExtensionAsync(config, title.Package, ct);
         var detail = await LoadTitleAsync(host, extension, new(title.Package, title.Provider, title.Url), ct);
         var type = CloudstreamJson.Items(detail, "episodes").Any() ? "TvSeries" : CloudstreamJson.Text(detail, "type");
-        return type is { Length: > 0 } ? title with { Type = type } : title;
+        var ids = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        var sync = CloudstreamJson.Property(detail, "syncIds");
+        if (sync.ValueKind == JsonValueKind.Object) foreach (var id in sync.EnumerateObject())
+            if (id.Value.ValueKind == JsonValueKind.String && id.Value.GetString() is { Length: > 0 } value) ids[id.Name] = value;
+        return title with {
+            Name = CloudstreamJson.Text(detail, "name") ?? title.Name, Type = type is { Length: > 0 } ? type : title.Type,
+            Year = CloudstreamJson.Number(detail, "year") ?? title.Year,
+            Genres = CatalogIdentity.Genres(CloudstreamJson.Property(detail, "tags")),
+            Overview = CloudstreamJson.Text(detail, "plot") ?? title.Overview,
+            Ids = ids.Count > 0 ? ids : title.Ids, MetadataChecked = DateTimeOffset.UtcNow
+        };
     }
 
     internal async Task<CloudstreamEpisode[]> EpisodesAsync(Configuration config, CloudstreamReference reference, CancellationToken ct)
@@ -177,10 +189,9 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
             {
                 foreach (var field in upstream.EnumerateObject())
                 {
-                    if ((field.Name.Equals("Referer", StringComparison.OrdinalIgnoreCase) ||
-                         field.Name.Equals("Origin", StringComparison.OrdinalIgnoreCase) ||
-                         field.Name.Equals("User-Agent", StringComparison.OrdinalIgnoreCase))
-                        && field.Value.ValueKind == JsonValueKind.String && field.Value.GetString() is { } value
+                    if (System.Text.RegularExpressions.Regex.IsMatch(field.Name, "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
+                        && !new[] { "Host", "Connection", "Content-Length", "Transfer-Encoding", "Upgrade", "Proxy-Authorization" }.Contains(field.Name, StringComparer.OrdinalIgnoreCase)
+                        && field.Value.ValueKind == JsonValueKind.String && field.Value.GetString() is { Length: <= 8192 } value
                         && !value.Contains('\r') && !value.Contains('\n'))
                         headers[field.Name] = value;
                 }
@@ -285,7 +296,7 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
 }
 
 internal sealed record CloudstreamSearch(CloudstreamTitle[] Titles, int Enabled, int Succeeded, long Milliseconds, object Engine);
-internal sealed record CloudstreamTitle(string Name, string Url, string Type, int? Year, string? Poster, string Package, string Provider)
+internal sealed record CloudstreamTitle(string Name, string Url, string Type, int? Year, string? Poster, string Package, string Provider, string[]? Genres = null, string? Overview = null, Dictionary<string,string>? Ids = null, DateTimeOffset? MetadataChecked = null, DateTimeOffset? JellyfinChecked = null)
 {
     public bool IsSeries {
         get {
