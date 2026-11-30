@@ -168,11 +168,14 @@
                 try {
                     const cfg = await ApiClient.getPluginConfiguration(id);
                     const selected = new Set((cfg.CloudstreamExtensions || '').split('\n').filter(Boolean));
-                    if (selected.has(entry.id)) selected.delete(entry.id);
-                    else selected.add(entry.id);
+                    const next = !entry.engineEnabled;
+                    const flag = {OneTouchTV:'EnableOneTouch',ToonTales:'EnableToonTales',IPTVPlayer:'EnableIptv'}[entry.id];
+                    if (flag) { cfg[flag] = next; selected.delete(entry.id); }
+                    else if (next) selected.add(entry.id);
+                    else selected.delete(entry.id);
                     cfg.CloudstreamExtensions = [...selected].sort().join('\n');
                     await ApiClient.updatePluginConfiguration(id, cfg);
-                    entry.engineEnabled = selected.has(entry.id);
+                    entry.engineEnabled = next;
                     updateCatalog();
                     say(entry.name + (entry.engineEnabled ? ' enabled.' : ' disabled.'));
                 } catch {
