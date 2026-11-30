@@ -351,23 +351,30 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
     private async Task<MediaSourceInfo[]> ProbeVideoAsync(MediaSourceInfo[] sources, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(12));
-
-        var probes = await Task.WhenAll(sources.Take(4).Select(async original =>
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        foreach (var batch in sources.Take(24).Chunk(4))
         {
-            var source = relay.Wrap(original);
-            return await ProbeSourceAsync(source);
-        }));
-        return probes.OfType<MediaSourceInfo>().ToArray();
+            if (timeout.IsCancellationRequested) break;
+            var probes = await Task.WhenAll(batch.Select(async original =>
+            {
+                var source = relay.Wrap(original);
+                return await ProbeSourceAsync(source);
+            }));
+            var valid = probes.OfType<MediaSourceInfo>().ToArray();
+            if (valid.Length > 0) return valid;
+        }
+        return [];
 
         async Task<MediaSourceInfo?> ProbeSourceAsync(MediaSourceInfo source)
         {
             try
             {
+                using var probeTimeout = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+                probeTimeout.CancelAfter(TimeSpan.FromSeconds(10));
                 var info = await encoder.GetMediaInfo(new MediaInfoRequest
                 {
                     MediaSource = source, MediaType = DlnaProfileType.Video
-                }, timeout.Token);
+                }, probeTimeout.Token);
                 var video = info.MediaStreams.FirstOrDefault(stream => stream.Type == MediaStreamType.Video);
                 if (video is null) return null;
 
