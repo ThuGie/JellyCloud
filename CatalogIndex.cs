@@ -51,7 +51,7 @@ public sealed class CatalogIndex : BackgroundService
         .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
         .Where(char.IsLetterOrDigit)).ToUpperInvariant();
 
-    internal async Task RememberAsync(IEnumerable<CloudstreamTitle> titles, CancellationToken ct)
+    internal async Task RememberAsync(IEnumerable<CloudstreamTitle> titles, CancellationToken ct, bool persist = true)
     {
         foreach (var title in titles)
         {
@@ -66,8 +66,9 @@ public sealed class CatalogIndex : BackgroundService
                     Overview = previous.Title.Overview, Ids = previous.Title.Ids, MetadataChecked = previous.Title.MetadataChecked, JellyfinChecked = previous.Title.JellyfinChecked };
             discovered[id] = new(id, merged, previous?.Seen ?? DateTimeOffset.UtcNow);
         }
-        await SaveDiscoveredAsync(ct);
+        if (persist) await SaveDiscoveredAsync(ct);
     }
+    internal Task FlushDiscoveriesAsync(CancellationToken ct) => SaveDiscoveredAsync(ct);
     private async Task SaveDiscoveredAsync(CancellationToken ct)
     {
         await discoverySave.WaitAsync(ct);

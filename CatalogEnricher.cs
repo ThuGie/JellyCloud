@@ -29,9 +29,10 @@ public sealed class CatalogEnricher(CatalogIndex index, CloudstreamProvider sour
                 try { title = await metadata.EnrichAsync(title, metadataTimeout.Token); }
                 catch (Exception error) when (!stoppingToken.IsCancellationRequested && (CloudstreamProvider.IsExpected(error, stoppingToken) || error is ArgumentException))
                 { logger.LogDebug("Jellyfin metadata lookup unavailable ({Type}).", error.GetType().Name); }
-                await index.RememberAsync([title with { JellyfinChecked = DateTimeOffset.UtcNow }], stoppingToken);
+                await index.RememberAsync([title with { JellyfinChecked = DateTimeOffset.UtcNow }], stoppingToken, persist: false);
                 await Task.Delay(500, stoppingToken);
             }
+            if (candidates.Length > 0) await index.FlushDiscoveriesAsync(stoppingToken);
             await Task.Delay(TimeSpan.FromSeconds(candidates.Length == 0 ? 120 : 5), stoppingToken);
         }
     }

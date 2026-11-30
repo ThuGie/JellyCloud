@@ -44,6 +44,19 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
             }, new Progress<double>(), ct);
             var selected = result.Items.FirstOrDefault();
             if (selected is null) return NotFound();
+            var metadata = index.Filter(config, null, null).FirstOrDefault(item => item.Id == entry.Id)?.Title ?? entry.Title;
+            selected.Name = CatalogIdentity.CleanName(metadata.Name);
+            selected.Overview = string.IsNullOrWhiteSpace(metadata.Overview) ? selected.Overview : metadata.Overview;
+            selected.ProductionYear = metadata.Year ?? selected.ProductionYear;
+            if (metadata.Genres is { Length: > 0 }) selected.Genres = metadata.Genres;
+            if (metadata.Ids is not null) foreach (var external in metadata.Ids) selected.ProviderIds[external.Key] = external.Value;
+            selected.ProviderIds["JellyCloudIndex"] = entry.Id;
+            var poster = CatalogIdentity.Image(metadata.Poster);
+            var image = selected.GetImagePath(MediaBrowser.Model.Entities.ImageType.Primary);
+            if (poster is not null && (string.IsNullOrEmpty(image) || (Uri.TryCreate(image, UriKind.Absolute, out var old) && old.Scheme is "http" or "https" && image != poster)))
+                selected.SetImagePath(MediaBrowser.Model.Entities.ImageType.Primary, poster);
+            selected.OnMetadataChanged();
+            await selected.UpdateToRepositoryAsync(MediaBrowser.Controller.Library.ItemUpdateType.None, ct);
             return Ok(new { id = selected.Id.ToString("N"), isFolder = selected.IsFolder });
         } finally { OpenLock.Release(); }
     }

@@ -154,7 +154,7 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
         return CloudstreamJson.Items(result, "episodes").Select(item => new CloudstreamEpisode(
             CloudstreamJson.Text(item, "data") ?? "", CloudstreamJson.Text(item, "name"),
             CloudstreamJson.Number(item, "season"), CloudstreamJson.Number(item, "episode"),
-            CloudstreamJson.Text(item, "dub"), CloudstreamJson.Text(item, "posterUrl") ?? CloudstreamJson.Text(result, "posterUrl"))).Where(item => item.Data.Length is > 0 and <= 12000).Take(1000).ToArray();
+            CloudstreamJson.Text(item, "dub"), CloudstreamJson.Text(item, "posterUrl") ?? CloudstreamJson.Text(result, "posterUrl"), CloudstreamJson.Text(item, "description"))).Where(item => item.Data.Length is > 0 and <= 12000).Take(1000).ToArray();
     }
 
     internal async Task<MediaSourceInfo[]> StreamsAsync(Configuration config, CloudstreamReference reference, bool episode, CancellationToken ct)
@@ -217,8 +217,15 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
         return (host, await LoadAsync(host, await GetCatalogAsync(ct), package, ct));
     }
 
-    private static Task<JsonElement> LoadTitleAsync(EngineProcess host, CloudstreamExtension extension, CloudstreamReference reference, CancellationToken ct) =>
-        host.CallAsync("load", new { provider = reference.Provider, plugin = extension.Path, url = reference.Value }, TimeSpan.FromSeconds(13), ct);
+    private static async Task<JsonElement> LoadTitleAsync(EngineProcess host, CloudstreamExtension extension, CloudstreamReference reference, CancellationToken ct)
+    {
+        var key = ("title", extension.Path, reference.Provider, reference.Value);
+        if (Cache.TryGetValue<JsonElement>(key, out var cached) && cached.ValueKind == JsonValueKind.Object) return cached;
+        var detail = await host.CallAsync("load", new { provider = reference.Provider, plugin = extension.Path, url = reference.Value }, TimeSpan.FromSeconds(13), ct);
+        if (detail.GetRawText().Length <= 2 * 1024 * 1024)
+            Cache.Set(key, detail, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(2) });
+        return detail;
+    }
 
     private async Task<CloudstreamExtension> LoadAsync(EngineProcess host, Dictionary<string, CloudstreamPackage> packages, string package, CancellationToken ct)
     {
@@ -313,7 +320,7 @@ internal sealed record CloudstreamTitle(string Name, string Url, string Type, in
         }
     }
 }
-internal sealed record CloudstreamEpisode(string Data, string? Name, int? Season, int? Number, string? Dub, string? Poster);
+internal sealed record CloudstreamEpisode(string Data, string? Name, int? Season, int? Number, string? Dub, string? Poster, string? Overview = null);
 internal sealed record CloudstreamPackage(string Id, string Url, string Hash);
 internal sealed record CloudstreamExtension(string Path, string[] Providers);
 
