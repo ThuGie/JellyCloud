@@ -12,21 +12,21 @@ internal static class CatalogIdentity
 
     internal static string[] GenresFromSection(string? section) => KnownGenres.Where(genre => Regex.IsMatch(section ?? "", @"\b" + Regex.Escape(genre) + @"\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)).ToArray();
 
-    internal static string CleanName(string name)
+    internal static string CleanName(string? name)
     {
-        var cleaned = Regex.Replace(name, @"\s*[\[(](?:(?:19|20)\d{2}|(?:(?:720p|1080p|2160p|4k|uhd|hd|hdr|web-dl|bluray|dubbed|subbed|dual audio|multi audio|english|hindi|japanese|korean)[\s,+/_-]*)+)[\])]", "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var cleaned = Regex.Replace(name ?? "", @"\s*[\[(](?:(?:19|20)\d{2}|(?:(?:720p|1080p|2160p|4k|uhd|hd|hdr|web-dl|bluray|dubbed|subbed|dual audio|multi audio|english|hindi|japanese|korean)[\s,+/_-]*)+)[\])]", "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         return Regex.Replace(cleaned, @"\s+", " ").Trim();
     }
 
     internal static int? Year(IndexedTitle item)
     {
-        var match = Regex.Match(item.Title.Name, @"[\[(](?<year>(?:19|20)\d{2})[\])]\s*$");
+        var match = Regex.Match(item.Title.Name ?? "", @"[\[(](?<year>(?:19|20)\d{2})[\])]\s*$");
         return item.Title.Year ?? (match.Success ? int.Parse(match.Groups["year"].Value) : null);
     }
 
     internal static IEnumerable<IGrouping<string, IndexedTitle>> Groups(IEnumerable<IndexedTitle> entries)
     {
-        var items = entries.ToArray();
+        var items = entries.Where(item => item.Title is { Name.Length: > 0, Url.Length: > 0 }).ToArray();
         var parent = Enumerable.Range(0, items.Length).ToArray();
         int Root(int i) { while (parent[i] != i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }
         void Join(int a, int b) { parent[Root(a)] = Root(b); }

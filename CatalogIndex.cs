@@ -41,7 +41,7 @@ public sealed class CatalogIndex : BackgroundService
     internal IEnumerable<IndexedTitle> Filter(Configuration config, string? query, string? package)
     {
         var enabled = CloudstreamProvider.Enabled(config).ToHashSet(StringComparer.Ordinal);
-        return discovered.Values.Concat(Snapshot.Titles).DistinctBy(item => item.Id).Where(item => enabled.Contains(item.Title.Package))
+        return discovered.Values.Concat(Snapshot.Titles).Where(item => item.Title is { Name.Length: > 0, Url.Length: > 0 }).DistinctBy(item => item.Id).Where(item => enabled.Contains(item.Title.Package))
             .Where(item => string.IsNullOrEmpty(package) || item.Title.Package == package)
             .Where(item => string.IsNullOrWhiteSpace(query) || Normalize(item.Title.Name).Contains(Normalize(query.Trim()), StringComparison.Ordinal))
             .OrderBy(item => item.Title.Name, StringComparer.OrdinalIgnoreCase);
@@ -55,6 +55,7 @@ public sealed class CatalogIndex : BackgroundService
     {
         foreach (var title in titles)
         {
+            if (string.IsNullOrWhiteSpace(title.Name) || string.IsNullOrWhiteSpace(title.Url)) continue;
             if (discovered.Count >= 100000) break;
             var id = CloudChannel.MediaSourceId(title.Package + "\n" + title.Provider + "\n" + title.Url);
             var previous = discovered.GetValueOrDefault(id) ?? Snapshot.Titles.FirstOrDefault(item => item.Id == id);

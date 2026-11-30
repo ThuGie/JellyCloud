@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 
 namespace JellyCloud;
 
-public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder encoder, CloudstreamProvider cloudstream, CatalogIndex catalogIndex) : IChannel, IRequiresMediaInfoCallback, IHasCacheKey
+public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder encoder, CloudstreamProvider cloudstream, CatalogIndex catalogIndex, StreamRelay relay) : IChannel, IRequiresMediaInfoCallback, IHasCacheKey
 {
     public string Name => "JellyCloud";
     public string Description => "Browse Cloudstream providers available in Jellyfin.";
@@ -329,7 +329,14 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
 
-        var probes = await Task.WhenAll(sources.Take(4).Select(async source =>
+        var probes = await Task.WhenAll(sources.Take(4).Select(async original =>
+        {
+            var source = relay.Wrap(original);
+            return await ProbeSourceAsync(source);
+        }));
+        return probes.OfType<MediaSourceInfo>().ToArray();
+
+        async Task<MediaSourceInfo?> ProbeSourceAsync(MediaSourceInfo source)
         {
             try
             {
@@ -358,8 +365,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
                 logger.LogWarning("JellyCloud could not probe {SourceName} ({ErrorType}).", source.Name, error.GetType().Name);
                 return null;
             }
-        }));
-        return probes.OfType<MediaSourceInfo>().ToArray();
+        }
     }
 
     private static async Task<ChannelItemInfo[]> OneTouchItems(string? term, CancellationToken ct) =>

@@ -73,7 +73,7 @@ internal sealed partial class StremioProvider
             var extension = Path.GetExtension(uri.AbsolutePath).ToLowerInvariant();
             if (extension is not (".mp4" or ".m3u8" or ".mkv" or ".webm")) continue;
             var addresses = await Dns.GetHostAddressesAsync(uri.Host, ct);
-            if (addresses.Length == 0 || addresses.Any(address => !IsPublic(address))) continue;
+            if (addresses.Length == 0 || addresses.Any(address => !IsPublicAddress(address))) continue;
 
             var proxyHeaders = Property(Property(Property(stream, "behaviorHints"), "proxyHeaders"), "request");
             var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -139,7 +139,7 @@ internal sealed partial class StremioProvider
     private static async ValueTask<Stream> ConnectPublicAsync(SocketsHttpConnectionContext context, CancellationToken ct)
     {
         var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct);
-        foreach (var address in addresses.Where(IsPublic))
+        foreach (var address in addresses.Where(IsPublicAddress))
         {
             var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
             try
@@ -158,12 +158,12 @@ internal sealed partial class StremioProvider
         try
         {
             var addresses = await Dns.GetHostAddressesAsync(uri.Host, ct);
-            return addresses.Length > 0 && addresses.All(IsPublic);
+            return addresses.Length > 0 && addresses.All(IsPublicAddress);
         }
         catch (SocketException) { return false; }
     }
 
-    private static bool IsPublic(IPAddress address)
+    internal static bool IsPublicAddress(IPAddress address)
     {
         if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
         var bytes = address.GetAddressBytes();

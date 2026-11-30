@@ -39,7 +39,7 @@ public sealed class CatalogMetadata(IProviderManager providers, ILibraryManager 
             var metadata = await provider.GetMetadata(lookup, ct);
             if (!metadata.HasMetadata || metadata.Item is null) continue;
             var item = metadata.Item;
-            result = result with { Name = item.Name, Year = item.ProductionYear ?? result.Year,
+            result = result with { Name = string.IsNullOrWhiteSpace(item.Name) ? result.Name : item.Name, Year = item.ProductionYear ?? result.Year,
                 Overview = string.IsNullOrWhiteSpace(item.Overview) ? result.Overview : item.Overview,
                 Genres = item.Genres.Length > 0 ? item.Genres : result.Genres,
                 Ids = item.ProviderIds.Count > 0 ? new Dictionary<string,string>(item.ProviderIds, StringComparer.OrdinalIgnoreCase) : result.Ids };
