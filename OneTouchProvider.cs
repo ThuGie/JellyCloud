@@ -40,7 +40,7 @@ internal sealed partial class OneTouchProvider
         var result = await ReadAsync($"vod/{id}/detail", ct);
         return Entries(result, "episodes").Select(item => new DramaEpisode(
                 Text(item, "identifier") ?? "", Text(item, "playId") ?? "",
-                Text(item, "episode") ?? "", Text(result, "title")))
+                Text(item, "episode") ?? "", Text(result, "title"), Text(result, "image")))
             .Where(item => SafeId().IsMatch(item.ShowId) && SafeId().IsMatch(item.PlayId))
             .DistinctBy(item => item.PlayId).ToArray();
     }
@@ -123,4 +123,4 @@ internal sealed partial class OneTouchProvider
 }
 
 internal sealed record DramaTitle(string Id, string Name, string? Image, string? Kind, int? Year);
-internal sealed record DramaEpisode(string ShowId, string PlayId, string Number, string? ShowName);
+internal sealed record DramaEpisode(string ShowId, string PlayId, string Number, string? ShowName, string? Poster);

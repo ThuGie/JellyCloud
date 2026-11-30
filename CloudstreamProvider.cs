@@ -109,7 +109,7 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
         return CloudstreamJson.Items(result, "episodes").Select(item => new CloudstreamEpisode(
             CloudstreamJson.Text(item, "data") ?? "", CloudstreamJson.Text(item, "name"),
             CloudstreamJson.Number(item, "season"), CloudstreamJson.Number(item, "episode"),
-            CloudstreamJson.Text(item, "dub"))).Where(item => item.Data.Length is > 0 and <= 12000).Take(1000).ToArray();
+            CloudstreamJson.Text(item, "dub"), CloudstreamJson.Text(item, "posterUrl") ?? CloudstreamJson.Text(result, "posterUrl"))).Where(item => item.Data.Length is > 0 and <= 12000).Take(1000).ToArray();
     }
 
     internal async Task<MediaSourceInfo[]> StreamsAsync(Configuration config, CloudstreamReference reference, bool episode, CancellationToken ct)
@@ -257,7 +257,7 @@ internal sealed record CloudstreamTitle(string Name, string Url, string Type, in
 {
     public bool IsSeries => Type is not ("Movie" or "AnimeMovie" or "Live" or "LiveStream");
 }
-internal sealed record CloudstreamEpisode(string Data, string? Name, int? Season, int? Number, string? Dub);
+internal sealed record CloudstreamEpisode(string Data, string? Name, int? Season, int? Number, string? Dub, string? Poster);
 internal sealed record CloudstreamPackage(string Id, string Url, string Hash);
 internal sealed record CloudstreamExtension(string Path, string[] Providers);
 

@@ -58,7 +58,7 @@ internal sealed partial class StremioProvider
         if (!IsSegment(id)) return [];
         var reply = await FetchAsync(Endpoint(manifest, "meta", "series", id), ct, cache: true);
         return Array(Property(reply, "meta"), "videos").Select(video => new AddonEpisode(
-            Text(video, "id") ?? "", Text(video, "title") ?? "Episode", Number(video, "season"), Number(video, "episode")))
+            Text(video, "id") ?? "", Text(video, "title") ?? "Episode", Number(video, "season"), Number(video, "episode"), Text(video, "thumbnail") ?? Text(Property(reply, "meta"), "poster")))
             .Where(video => IsSegment(video.Id)).Take(1000).ToArray();
     }
 
@@ -198,4 +198,4 @@ internal sealed record AddonCatalog(string Type, string Id, string Name, bool Ac
     public bool IsSearchable => CanSearch && (AcceptsSearch || CanBrowse);
 }
 internal sealed record AddonTitle(string Id, string Type, string Name, string? Poster, string? Year);
-internal sealed record AddonEpisode(string Id, string Name, int? Season, int? Number);
+internal sealed record AddonEpisode(string Id, string Name, int? Season, int? Number, string? Poster);

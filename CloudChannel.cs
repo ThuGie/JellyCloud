@@ -17,7 +17,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
 {
     public string Name => "JellyCloud";
     public string Description => "Browse Cloudstream providers available in Jellyfin.";
-    public string DataVersion => "7";
+    public string DataVersion => "8";
     public string HomePageUrl => "https://github.com/phisher98/cloudstream-extensions-phisher";
     public ChannelParentalRating ParentalRating => ChannelParentalRating.Adult;
 
@@ -69,7 +69,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
                     {
                         Id = $"ott-play:{episode.ShowId}:{episode.PlayId}",
                         Name = episode.Number.Length > 0 ? $"Episode {episode.Number}" : "Play",
-                        SeriesName = episode.ShowName, Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video,
+                        ImageUrl = episode.Poster, SeriesName = episode.ShowName, Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video,
                         ContentType = ChannelMediaContentType.Episode,
                         IndexNumber = int.TryParse(episode.Number, out var number) ? number : null
                     })
@@ -99,7 +99,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
                 Name = (episode.Name ?? (episode.Number is { } number ? $"Episode {number}" : "Episode"))
                     + (episode.Dub is { Length: > 0 } dub ? $" · {dub}" : ""),
                 Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video, ContentType = ChannelMediaContentType.Episode,
-                IndexNumber = episode.Number, ParentIndexNumber = episode.Season
+                ImageUrl = episode.Poster, IndexNumber = episode.Number, ParentIndexNumber = episode.Season
             });
         }
         else if (query.FolderId == "stremio")
@@ -122,7 +122,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
                 {
                     Id = AddonRef("st-play", showOrigin, "series", episode.Id), Name = episode.Name,
                     Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video, ContentType = ChannelMediaContentType.Episode,
-                    IndexNumber = episode.Number, ParentIndexNumber = episode.Season
+                    ImageUrl = episode.Poster, IndexNumber = episode.Number, ParentIndexNumber = episode.Season
                 });
         }
         else if (query.FolderId == "toon")
