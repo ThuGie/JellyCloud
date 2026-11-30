@@ -55,8 +55,8 @@
         <h2 id="jc-provider-heading">Playback providers</h2>
         <p>Choose which sources appear in search and in the JellyCloud channel.</p>
         <form class="jc-form" id="jc-config">
-            <label class="jc-check"><input name="oneTouch" type="checkbox">Enable OneTouchTV</label>
-            <label class="jc-check"><input name="toonTales" type="checkbox">Enable ToonTales</label>
+            <label hidden class="jc-check"><input name="oneTouch" type="checkbox">Enable OneTouchTV</label>
+            <label hidden class="jc-check"><input name="toonTales" type="checkbox">Enable ToonTales</label>
             <label class="jc-field">Stremio add-on manifests
                 <textarea name="stremio" rows="3" maxlength="16000" placeholder="https://example.org/manifest.json"></textarea>
                 <small>One public HTTPS manifest URL per line. Add-ons with playable HTTP video appear in the Stremio Add-ons folder.</small>
@@ -67,7 +67,7 @@
             <p><a href="#/configurationpage?name=JellyCloudCatalog" target="_blank" rel="noopener">Open catalog</a></p>
             <details>
             <summary>Optional live TV playlist</summary>
-            <label class="jc-check"><input name="enabled" type="checkbox">Enable IPTV Player</label>
+            <label hidden class="jc-check"><input name="enabled" type="checkbox">Enable IPTV Player</label>
             <label class="jc-field">Playlist URL
                 <input name="playlist" type="url" maxlength="2048" placeholder="Use Phisher’s default playlist">
                 <small>Enter an HTTPS M3U playlist address or leave this empty to use the default.</small>
@@ -134,7 +134,7 @@
             [entry.name, entry.language, entry.description].some((field) => (field || '').toLowerCase().includes(term)));
         results.sort((left, right) => Number(right.native) - Number(left.native) || left.name.localeCompare(right.name));
         find('#jc-catalog-results').replaceChildren(...results.map((entry) => {
-            const li = row(entry.name, [entry.engineEnabled ? 'Engine enabled' : (entry.native ? 'Native port available' : 'Engine available'), entry.language, 'v' + entry.version].filter(Boolean).join(' · '));
+            const li = row(entry.name, [entry.engineEnabled ? 'Enabled' : (entry.native ? 'Native port available' : 'Available'), entry.language, 'v' + entry.version].filter(Boolean).join(' · '));
             const button = element('button', 'Inspect .cs3');
             button.type = 'button';
             button.className = 'jc-action';
@@ -157,7 +157,7 @@
                     button.disabled = false;
                 }
             });
-            const enable = element('button', entry.engineEnabled ? 'Disable engine' : 'Enable engine');
+            const enable = element('button', entry.engineEnabled ? 'Disable source' : 'Enable source');
             enable.type = 'button';
             enable.className = 'jc-action';
             enable.setAttribute('aria-label', (entry.engineEnabled ? 'Disable ' : 'Enable ') + entry.name + ' in the engine');
@@ -268,7 +268,7 @@
                 EnableCatalogIndex: form.elements.catalogIndex.checked,
                 PublicCatalog: form.elements.publicCatalog.checked,
                 CatalogPagesPerProvider: Math.min(200, Math.max(1, Number(form.elements.catalogPages.value) || 30)),
-                EnableOneTouch: form.elements.oneTouch.checked, EnableToonTales: form.elements.toonTales.checked, EnableIptv: form.elements.enabled.checked, PlaylistUrl: playlist, StremioAddonUrls: manifests.join('\n'), SavedSearches: searches.join('\n')
+                PlaylistUrl: playlist, StremioAddonUrls: manifests.join('\n'), SavedSearches: searches.join('\n')
             });
             say('Settings saved.');
         } catch {

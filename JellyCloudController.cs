@@ -37,7 +37,13 @@ public sealed class JellyCloudController(CloudstreamProvider cloudstream, Clouds
                 description = entry.TryGetProperty("description", out var description) ? description.GetString() : null,
                 language = entry.TryGetProperty("language", out var language) ? language.GetString() : null,
                 version = entry.GetProperty("version").GetInt32(),
-                engineEnabled = enabled.Contains(entry.GetProperty("internalName").GetString(), StringComparer.Ordinal),
+                engineEnabled = entry.GetProperty("internalName").GetString() switch
+                {
+                    "OneTouchTV" => Plugin.Current?.Configuration.EnableOneTouch == true,
+                    "ToonTales" => Plugin.Current?.Configuration.EnableToonTales == true,
+                    "IPTVPlayer" => Plugin.Current?.Configuration.EnableIptv == true,
+                    _ => enabled.Contains(entry.GetProperty("internalName").GetString(), StringComparer.Ordinal)
+                },
                 native = entry.GetProperty("internalName").GetString() is "IPTVPlayer" or "OneTouchTV" or "ToonTales" or "StremioAddon"
             }));
         }
