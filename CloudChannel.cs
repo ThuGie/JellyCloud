@@ -226,8 +226,13 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
         {
             var cloudEpisode = CloudstreamReference.TryDecode(id, "cs-episode:", out var cloudTitle);
             if (cloudEpisode || CloudstreamReference.TryDecode(id, "cs-movie:", out cloudTitle))
-                return await ProbeVideoAsync(await cloudstream.StreamsAsync(config, cloudTitle, cloudEpisode, cancellationToken),
-                    cancellationToken);
+            {
+                var native = await NativeOneTouchAsync(config, cloudTitle, cloudEpisode, cancellationToken);
+                var streams = native ?? await cloudstream.StreamsAsync(config, cloudTitle, cloudEpisode, cancellationToken);
+                if (streams.Length == 0 && cloudEpisode)
+                    streams = await EpisodeFallbackAsync(config, cloudTitle, cancellationToken);
+                return await ProbeVideoAsync(streams, cancellationToken);
+            }
 
             if (id.StartsWith("ott-movie:", StringComparison.Ordinal))
             {
@@ -274,6 +279,42 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
             logger.LogWarning("JellyCloud could not load playback information ({ErrorType}).", error.GetType().Name);
             return [];
         }
+    }
+
+    private static async Task<MediaSourceInfo[]?> NativeOneTouchAsync(Configuration config, CloudstreamReference reference, bool episode, CancellationToken ct)
+    {
+        if (reference.Package != "OneTouchTV" || (!config.EnableOneTouch && !CloudstreamProvider.Enabled(config).Contains("OneTouchTV"))
+            || !Uri.TryCreate(reference.Value, UriKind.Absolute, out var url) || url.Host != "api3.devcorp.me") return null;
+        var parts = url.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 4 && parts[0] == "vod" && parts[2] == "episode")
+            return await OneTouchProvider.GetMediaAsync(parts[1], parts[3], ct);
+        if (!episode && parts.Length >= 3 && parts[0] == "vod" && parts[2] == "detail") {
+            var first = (await OneTouchProvider.EpisodesAsync(parts[1], ct)).FirstOrDefault();
+            return first is null ? [] : await OneTouchProvider.GetMediaAsync(first.ShowId, first.PlayId, ct);
+        }
+        return null;
+    }
+
+    private async Task<MediaSourceInfo[]> EpisodeFallbackAsync(Configuration config, CloudstreamReference reference, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(reference.Value, UriKind.Absolute, out var episodeUrl)) return [];
+        var path = Uri.UnescapeDataString(episodeUrl.AbsolutePath);
+        var match = System.Text.RegularExpressions.Regex.Match(path, @"/(?:staffel|season)-?(?<season>\d+)/(?:episode|ep)-?(?<episode>\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!match.Success || match.Groups["season"].Value != "1") return [];
+        var parent = CatalogIndex.Normalize(path[..match.Index].Replace("/stream/", "/", StringComparison.OrdinalIgnoreCase));
+        var original = catalogIndex.Filter(config, null, reference.Package).FirstOrDefault(item => item.Title.Provider == reference.Provider
+            && Uri.TryCreate(item.Title.Url, UriKind.Absolute, out var sourceUrl) && sourceUrl.Host == episodeUrl.Host
+            && CatalogIndex.Normalize(Uri.UnescapeDataString(sourceUrl.AbsolutePath).Replace("/stream/", "/", StringComparison.OrdinalIgnoreCase)) == parent);
+        if (original is null) return [];
+        var alternatives = CatalogIdentity.Groups(catalogIndex.Filter(config, null, null)).FirstOrDefault(group => group.Any(item => item.Id == original.Id));
+        var target = alternatives?.FirstOrDefault(item => item.Title.Package == "OneTouchTV");
+        if (target is null || !Uri.TryCreate(target.Title.Url, UriKind.Absolute, out var targetUrl) || targetUrl.Host != "api3.devcorp.me") return [];
+        var segments = targetUrl.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length < 2 || segments[0] != "vod") return [];
+        var episode = (await OneTouchProvider.EpisodesAsync(segments[1], ct)).FirstOrDefault(item => item.Number == match.Groups["episode"].Value);
+        if (episode is null) return [];
+        logger.LogInformation("JellyCloud trying OneTouchTV for the matching season-one episode after {Provider} returned no links.", reference.Provider);
+        return await OneTouchProvider.GetMediaAsync(episode.ShowId, episode.PlayId, ct);
     }
 
     internal static string MediaSourceId(string identity) =>

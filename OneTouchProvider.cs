@@ -18,7 +18,7 @@ internal sealed partial class OneTouchProvider
         AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All
     })
     {
-        BaseAddress = new Uri(Root), Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 4 * 1024 * 1024
+        BaseAddress = new Uri(Root), Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 4 * 1024 * 1024
     };
     private static readonly MemoryCache Cache = new(new MemoryCacheOptions { SizeLimit = 256 });
 
@@ -83,12 +83,15 @@ internal sealed partial class OneTouchProvider
     {
         if (cache && Cache.TryGetValue<JsonElement>(path, out var current)) return current;
 
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(cache ? 10 : 35));
+        var scope = deadline.Token;
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
         request.Headers.Referrer = new Uri(Root);
         request.Headers.UserAgent.ParseAdd("JellyCloud/1.0");
-        using var response = await Http.SendAsync(request, ct);
+        using var response = await Http.SendAsync(request, scope);
         response.EnsureSuccessStatusCode();
-        var encoded = string.Concat((await response.Content.ReadAsStringAsync(ct)).Where(c => !char.IsWhiteSpace(c)))
+        var encoded = string.Concat((await response.Content.ReadAsStringAsync(scope)).Where(c => !char.IsWhiteSpace(c)))
             .Replace("-_.", "/", StringComparison.Ordinal).Replace('@', '+');
         encoded = encoded.PadRight((encoded.Length + 3) / 4 * 4, '=');
         using var aes = Aes.Create();
