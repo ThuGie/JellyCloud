@@ -20,6 +20,19 @@ public sealed class CatalogIndexController(CatalogIndex index) : ControllerBase
     }
 
     [AllowAnonymous]
+    [HttpGet("Position/{id}")]
+    public IActionResult Position(string id)
+    {
+        if (Plugin.Current?.Configuration is not { PublicCatalog: true } config) return NotFound();
+        var position = 0;
+        foreach (var item in index.Filter(config, null, null))
+        {
+            if (item.Id == id) return Ok(position);
+            position++;
+        }
+        return NotFound();
+    }
+    [AllowAnonymous]
     [HttpGet]
     public IActionResult Browse([FromQuery] string? query, [FromQuery] string? provider, [FromQuery] int skip = 0, [FromQuery] int limit = 48)
     {
