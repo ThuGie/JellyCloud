@@ -23,6 +23,8 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
         if (Plugin.Current?.Configuration is not { } config) return NotFound();
         var entry = index.Filter(config, null, null).FirstOrDefault(item => item.Id == id);
         if (entry is null) return NotFound();
+        try { await index.RememberAsync([await cloudstream.ClassifyAsync(config, entry.Title, ct)], ct); }
+        catch (Exception error) when (CloudstreamProvider.IsExpected(error, ct)) { }
         var claim = User.FindFirst("Jellyfin-UserId") ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);
         if (!Guid.TryParse(claim?.Value, out var userId)) return Unauthorized();
         var available = await channels.GetChannelsInternalAsync(new ChannelQuery { UserId = userId });
@@ -61,7 +63,7 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
 
     private static string NameKey(IndexedTitle item) => CatalogIndex.Normalize(
         System.Text.RegularExpressions.Regex.Replace(item.Title.Name, @"\s*\((?:19|20)\d{2}\)\s*$", ""))
-        + "|" + (item.Title.IsSeries ? "Series" : "Movie");
+        ;
 
     private static int? Year(IndexedTitle item)
     {
@@ -79,7 +81,7 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
     {
         var first = group.First();
         var sources = group.DistinctBy(item => item.Title.Package + "\n" + item.Title.Provider + "\n" + item.Title.Url).ToArray();
-        return new { id = group.Key, name = first.Title.Name, type = first.Title.IsSeries ? "Series" : "Movie", year = group.Select(Year).FirstOrDefault(year => year.HasValue),
+        return new { id = group.Key, name = first.Title.Name, type = group.Any(item => item.Title.IsSeries) ? "Series" : "Movie", year = group.Select(Year).FirstOrDefault(year => year.HasValue),
             poster = sources.Select(item => item.Title.Poster).FirstOrDefault(poster => !string.IsNullOrEmpty(poster)),
             provider = string.Join(", ", sources.Select(item => item.Title.Provider).Distinct()),
             sources = sources.Select(item => new { id = item.Id, provider = item.Title.Provider, package = item.Title.Package }) };
@@ -108,8 +110,8 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
     {
         if (Plugin.Current?.Configuration is not { } config) return NotFound();
         if (query?.Length > 100 || provider?.Length > 100) return BadRequest();
-        var selected = Groups(index.Filter(config, query, provider)
-            .Where(item => string.IsNullOrEmpty(media) || (item.Title.IsSeries ? "Series" : "Movie") == media)).ToArray();
+        var selected = Groups(index.Filter(config, query, provider))
+            .Where(group => string.IsNullOrEmpty(media) || (group.Any(item => item.Title.IsSeries) ? "Series" : "Movie") == media).ToArray();
         var enabled = CloudstreamProvider.Enabled(config);
         return Ok(new
         {

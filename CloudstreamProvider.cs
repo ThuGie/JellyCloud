@@ -126,6 +126,14 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
         return titles.DistinctBy(item => (item.Provider, item.Url)).ToArray();
     }
 
+    internal async Task<CloudstreamTitle> ClassifyAsync(Configuration config, CloudstreamTitle title, CancellationToken ct)
+    {
+        var (host, extension) = await GetExtensionAsync(config, title.Package, ct);
+        var detail = await LoadTitleAsync(host, extension, new(title.Package, title.Provider, title.Url), ct);
+        var type = CloudstreamJson.Items(detail, "episodes").Any() ? "TvSeries" : CloudstreamJson.Text(detail, "type");
+        return type is { Length: > 0 } ? title with { Type = type } : title;
+    }
+
     internal async Task<CloudstreamEpisode[]> EpisodesAsync(Configuration config, CloudstreamReference reference, CancellationToken ct)
     {
         var (host, extension) = await GetExtensionAsync(config, reference.Package, ct);
@@ -279,7 +287,19 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
 internal sealed record CloudstreamSearch(CloudstreamTitle[] Titles, int Enabled, int Succeeded, long Milliseconds, object Engine);
 internal sealed record CloudstreamTitle(string Name, string Url, string Type, int? Year, string? Poster, string Package, string Provider)
 {
-    public bool IsSeries => Type is not ("Movie" or "AnimeMovie" or "Live" or "LiveStream");
+    public bool IsSeries {
+        get {
+            if (Url.StartsWith('{')) {
+                try {
+                    using var data = JsonDocument.Parse(Url);
+                    var kind = CloudstreamJson.Text(data.RootElement, "type");
+                    if (kind is "tv" or "series") return true;
+                    if (kind is "movie") return false;
+                } catch (JsonException) { }
+            }
+            return Type is not ("Movie" or "AnimeMovie" or "Live" or "LiveStream");
+        }
+    }
 }
 internal sealed record CloudstreamEpisode(string Data, string? Name, int? Season, int? Number, string? Dub, string? Poster);
 internal sealed record CloudstreamPackage(string Id, string Url, string Hash);

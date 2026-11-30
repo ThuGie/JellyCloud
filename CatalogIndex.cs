@@ -41,7 +41,7 @@ public sealed class CatalogIndex : BackgroundService
     internal IEnumerable<IndexedTitle> Filter(Configuration config, string? query, string? package)
     {
         var enabled = CloudstreamProvider.Enabled(config).ToHashSet(StringComparer.Ordinal);
-        return Snapshot.Titles.Concat(discovered.Values).DistinctBy(item => item.Id).Where(item => enabled.Contains(item.Title.Package))
+        return discovered.Values.Concat(Snapshot.Titles).DistinctBy(item => item.Id).Where(item => enabled.Contains(item.Title.Package))
             .Where(item => string.IsNullOrEmpty(package) || item.Title.Package == package)
             .Where(item => string.IsNullOrWhiteSpace(query) || Normalize(item.Title.Name).Contains(Normalize(query.Trim()), StringComparison.Ordinal))
             .OrderBy(item => item.Title.Name, StringComparer.OrdinalIgnoreCase);
@@ -147,7 +147,7 @@ public sealed class CatalogIndex : BackgroundService
     private async Task SaveAsync(IndexedTitle[] titles, IndexedProvider[] providers, CancellationToken ct)
     {
         Directory.CreateDirectory(directory);
-        var next = new IndexSnapshot(titles.Concat(discovered.Values).DistinctBy(item => item.Id).Take(250000).ToArray(), providers, DateTimeOffset.UtcNow);
+        var next = new IndexSnapshot(discovered.Values.Concat(titles).DistinctBy(item => item.Id).Take(250000).ToArray(), providers, DateTimeOffset.UtcNow);
         var temp = Path.Combine(directory, "index.tmp");
         await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(next), ct);
         File.Move(temp, Path.Combine(directory, "index.json"), overwrite: true);
