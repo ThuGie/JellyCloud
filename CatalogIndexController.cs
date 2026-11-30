@@ -1,3 +1,8 @@
+using MediaBrowser.Controller.Channels;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Channels;
+using MediaBrowser.Common.Extensions;
 using MediaBrowser.Common.Api;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -7,8 +12,39 @@ namespace JellyCloud;
 [ApiController]
 [Authorize]
 [Route("JellyCloud/CatalogIndex")]
-public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvider cloudstream) : ControllerBase
+public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvider cloudstream, IChannelManager channels, ILibraryManager library, IUserManager users) : ControllerBase
 {
+
+    private static readonly SemaphoreSlim OpenLock = new(1);
+
+    [HttpPost("Open/{id}")]
+    public async Task<IActionResult> Open(string id, CancellationToken ct)
+    {
+        if (Plugin.Current?.Configuration is not { } config) return NotFound();
+        var entry = index.Filter(config, null, null).FirstOrDefault(item => item.Id == id);
+        if (entry is null) return NotFound();
+        var claim = User.FindFirst("Jellyfin-UserId") ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(claim?.Value, out var userId)) return Unauthorized();
+        var available = await channels.GetChannelsInternalAsync(new ChannelQuery { UserId = userId });
+        var channel = available.Items.FirstOrDefault(item => item.Name == "JellyCloud");
+        if (channel is null) return Forbid();
+        await OpenLock.WaitAsync(ct);
+        try {
+            var externalId = "indexed-open:" + entry.Id;
+            var folderId = library.GetNewItemId("JellyCloud source " + entry.Id, typeof(Folder));
+            if (library.GetItemById(folderId) is not Folder) {
+                var folder = new Folder { Id = folderId, Name = entry.Title.Name, ExternalId = externalId,
+                    ChannelId = channel.Id, ParentId = channel.Id };
+                library.CreateItem(folder, channel);
+            }
+            var result = await channels.GetChannelItemsInternal(new InternalItemsQuery(users.GetUserById(userId)) {
+                ParentId = folderId, ChannelIds = [channel.Id], Limit = 1, EnableTotalRecordCount = false
+            }, new Progress<double>(), ct);
+            var selected = result.Items.FirstOrDefault();
+            if (selected is null) return NotFound();
+            return Ok(new { id = selected.Id.ToString("N"), isFolder = selected.IsFolder });
+        } finally { OpenLock.Release(); }
+    }
 
     [HttpGet("Position/{id}")]
     public IActionResult Position(string id)

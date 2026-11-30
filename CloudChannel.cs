@@ -75,6 +75,11 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
                     })
                 : [];
         }
+        else if (query.FolderId.StartsWith("indexed-open:", StringComparison.Ordinal))
+        {
+            var entry = catalogIndex.Filter(config, null, null).FirstOrDefault(item => item.Id == query.FolderId[13..]);
+            items = entry is null ? [] : [CloudstreamItem(entry.Title)];
+        }
         else if (query.FolderId == "indexed")
         {
             items = catalogIndex.Filter(config, null, null).Select(entry => {

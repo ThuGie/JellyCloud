@@ -6,19 +6,11 @@ document.querySelector('#catalogOpen').addEventListener('pageshow',async()=>{
 try{
 const wanted=new URLSearchParams(location.hash.split('?')[1]).get('catalogId');
 const get=(path,args)=>ApiClient.getJSON(ApiClient.getUrl(path,{userId:ApiClient.getCurrentUserId(),...args}));
-const channel=(await get('Channels')).Items.find(item=>item.Name==='JellyCloud');
-if(!channel)throw Error('JellyCloud channel is unavailable for your account.');
-const folders=(await get('Channels/'+channel.Id+'/Items')).Items;
-const folder=folders.find(item=>item.Name==='Indexed catalog');
-if(!folder)throw Error('Reopen JellyCloud to refresh the channel.');
-const position=await get('JellyCloud/CatalogIndex/Position/'+encodeURIComponent(wanted));
-for(let start=position;start<=position;start++){
-const page=await get('Channels/'+channel.Id+'/Items',{folderId:folder.Id,startIndex:start,limit:1,fields:'ProviderIds'});
-const match=page.Items.find(item=>item.ProviderIds?.JellyCloudIndex===wanted);
-if(match){location.hash=(match.IsFolder?'#/list?parentId=':'#/details?id=')+match.Id+'&serverId='+ApiClient.serverId();return}
-if(start+1>=page.TotalRecordCount)break;
-}
-throw Error('This title is no longer indexed or its provider was disabled.');
+const headers={};ApiClient.setRequestHeaders(headers);
+const reply=await fetch(ApiClient.getUrl('JellyCloud/CatalogIndex/Open/'+encodeURIComponent(wanted)),{method:'POST',headers});
+if(!reply.ok)throw Error('This source is unavailable or was disabled.');
+const selected=await reply.json();location.hash=(selected.isFolder?'#/list?parentId=':'#/details?id=')+selected.id+'&serverId='+ApiClient.serverId();
+
 }catch(error){document.querySelector('#openStatus').textContent=error.message||'Could not open this title.'}
 });
 </script></div></body></html>
