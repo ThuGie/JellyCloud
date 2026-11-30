@@ -178,7 +178,7 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
             {
                 "M3U8" => "hls",
                 "DASH" => "dash",
-                "VIDEO" or null => extensionName switch { ".mp4" => "mp4", ".m3u8" => "hls", ".mkv" => "mkv", ".webm" => "webm", _ => null },
+                "VIDEO" or "INFER_TYPE" or null => extensionName switch { ".mp4" => "mp4", ".m3u8" => "hls", ".mkv" => "mkv", ".webm" => "webm", _ => "mp4" },
                 _ => null
             };
             if (container is null) continue;
