@@ -353,7 +353,11 @@ internal static class CloudstreamJson
 {
     public static JsonElement Property(JsonElement element, string key) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(key, out var value) ? value : default;
-    public static string? Text(JsonElement element, string key) => Property(element, key) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
+    public static string? Text(JsonElement element, string key)
+    {
+        var text = Property(element, key) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
+        return string.IsNullOrWhiteSpace(text) ? null : text;
+    }
     public static int? Number(JsonElement element, string key) => Property(element, key) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt32(out var number) ? number : null;
     public static IEnumerable<JsonElement> Items(JsonElement element, string key) =>
         Property(element, key) is { ValueKind: JsonValueKind.Array } array ? array.EnumerateArray().ToArray() : [];

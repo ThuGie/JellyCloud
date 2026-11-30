@@ -18,7 +18,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
 {
     public string Name => "JellyCloud";
     public string Description => "Browse Cloudstream providers available in Jellyfin.";
-    public string DataVersion => "9";
+    public string DataVersion => "10";
     public string HomePageUrl => "https://github.com/phisher98/cloudstream-extensions-phisher";
     public ChannelParentalRating ParentalRating => ChannelParentalRating.Adult;
 
@@ -99,7 +99,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
         }
         else if (CloudstreamReference.TryDecode(query.FolderId, "cs-show:", out var cloudShow))
         {
-            var episodes = await cloudstream.EpisodesAsync(config, cloudShow, cancellationToken);
+            var episodes = await EpisodesWithArtworkAsync(config, cloudShow, cancellationToken);
             if (episodes.Length <= 50) items = episodes.Select(episode => CloudEpisode(cloudShow, episode));
             else items = episodes.GroupBy(episode => (Season: episode.Season ?? 1, episode.Dub))
                 .OrderBy(group => group.Key.Season).ThenBy(group => group.Key.Dub)
@@ -116,7 +116,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
         {
             var selection = JsonSerializer.Deserialize<EpisodeSelection>(season.Value) ?? throw new InvalidDataException("Invalid episode folder.");
             var show = new CloudstreamReference(season.Package, season.Provider, selection.Url);
-            items = (await cloudstream.EpisodesAsync(config, show, cancellationToken))
+            items = (await EpisodesWithArtworkAsync(config, show, cancellationToken))
                 .Where(episode => (episode.Season ?? 1) == selection.Season && episode.Dub == selection.Dub)
                 .Skip(Math.Max(0, selection.Offset)).Take(50).Select(episode => CloudEpisode(show, episode));
         }
@@ -319,6 +319,13 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
 
     internal static string MediaSourceId(string identity) =>
         new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(identity)).AsSpan(0, 16)).ToString("N");
+
+    private async Task<CloudstreamEpisode[]> EpisodesWithArtworkAsync(Configuration config, CloudstreamReference show, CancellationToken ct)
+    {
+        var episodes = await cloudstream.EpisodesAsync(config, show, ct);
+        var poster = catalogIndex.Filter(config, null, show.Package).FirstOrDefault(item => item.Title.Provider == show.Provider && item.Title.Url == show.Value)?.Title.Poster;
+        return episodes.Select(episode => string.IsNullOrWhiteSpace(episode.Poster) ? episode with { Poster = poster } : episode).ToArray();
+    }
 
     private sealed record EpisodeSelection(string Url, int Season, string? Dub, int Offset);
     private static ChannelItemInfo CloudEpisode(CloudstreamReference show, CloudstreamEpisode episode) => new()
