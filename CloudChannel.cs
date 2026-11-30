@@ -26,7 +26,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
     public string GetCacheKey(string? userId)
     {
         var config = Plugin.Current?.Configuration;
-        return PlaylistProvider.Key($"{config?.EnableOneTouch}|{config?.EnableToonTales}|{config?.EnableIptv}|{config?.PlaylistUrl}|{config?.SavedSearches}|{config?.StremioAddonUrls}|{config?.CloudstreamExtensions}");
+        return PlaylistProvider.Key($"{config?.EnableOneTouch}|{config?.EnableToonTales}|{config?.EnableIptv}|{config?.PlaylistUrl}|{config?.SavedSearches}|{config?.StremioAddonUrls}|{config?.CloudstreamExtensions}|{catalogIndex.Snapshot.Updated:O}|{catalogIndex.DiscoveredCount}");
     }
 
     public InternalChannelFeatures GetChannelFeatures() => new()

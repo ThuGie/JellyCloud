@@ -10,7 +10,9 @@ public sealed class CatalogIndex : BackgroundService
     private readonly string directory;
     private readonly CloudstreamProvider provider;
     private readonly ILogger<CatalogIndex> logger;
+    private readonly SemaphoreSlim discoverySave = new(1);
     private readonly SemaphoreSlim refresh = new(1);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IndexedTitle> discovered = new();
     private IndexSnapshot snapshot = new([], [], null);
     public CatalogIndex(IApplicationPaths paths, CloudstreamProvider provider, ILogger<CatalogIndex> logger)
     {
@@ -19,6 +21,8 @@ public sealed class CatalogIndex : BackgroundService
         this.logger = logger;
         try
         {
+            var extra = Path.Combine(directory, "discovered.json");
+            if (File.Exists(extra)) foreach (var item in JsonSerializer.Deserialize<IndexedTitle[]>(File.ReadAllText(extra)) ?? []) discovered[item.Id] = item;
             var path = Path.Combine(directory, "index.json");
             if (File.Exists(path)) snapshot = JsonSerializer.Deserialize<IndexSnapshot>(File.ReadAllText(path)) ?? snapshot;
         }
@@ -37,11 +41,37 @@ public sealed class CatalogIndex : BackgroundService
     internal IEnumerable<IndexedTitle> Filter(Configuration config, string? query, string? package)
     {
         var enabled = CloudstreamProvider.Enabled(config).ToHashSet(StringComparer.Ordinal);
-        return Snapshot.Titles.Where(item => enabled.Contains(item.Title.Package))
+        return Snapshot.Titles.Concat(discovered.Values).DistinctBy(item => item.Id).Where(item => enabled.Contains(item.Title.Package))
             .Where(item => string.IsNullOrEmpty(package) || item.Title.Package == package)
-            .Where(item => string.IsNullOrWhiteSpace(query) || item.Title.Name.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Where(item => string.IsNullOrWhiteSpace(query) || Normalize(item.Title.Name).Contains(Normalize(query.Trim()), StringComparison.Ordinal))
             .OrderBy(item => item.Title.Name, StringComparer.OrdinalIgnoreCase);
     }
+
+    internal static string Normalize(string value) => string.Concat(value.Normalize(System.Text.NormalizationForm.FormD)
+        .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
+        .Where(char.IsLetterOrDigit)).ToUpperInvariant();
+
+    internal async Task RememberAsync(IEnumerable<CloudstreamTitle> titles, CancellationToken ct)
+    {
+        foreach (var title in titles)
+        {
+            if (discovered.Count >= 10000) break;
+            var id = CloudChannel.MediaSourceId(title.Package + "\n" + title.Provider + "\n" + title.Url);
+            discovered[id] = new(id, title, DateTimeOffset.UtcNow);
+        }
+        await SaveDiscoveredAsync(ct);
+    }
+    private async Task SaveDiscoveredAsync(CancellationToken ct)
+    {
+        await discoverySave.WaitAsync(ct);
+        try {
+            Directory.CreateDirectory(directory);
+            var temp = Path.Combine(directory, "discovered.tmp");
+            await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(discovered.Values.ToArray()), ct);
+            File.Move(temp, Path.Combine(directory, "discovered.json"), overwrite: true);
+        } finally { discoverySave.Release(); }
+    }
+    internal int DiscoveredCount => discovered.Count;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -117,7 +147,7 @@ public sealed class CatalogIndex : BackgroundService
     private async Task SaveAsync(IndexedTitle[] titles, IndexedProvider[] providers, CancellationToken ct)
     {
         Directory.CreateDirectory(directory);
-        var next = new IndexSnapshot(titles, providers, DateTimeOffset.UtcNow);
+        var next = new IndexSnapshot(titles.Concat(discovered.Values).DistinctBy(item => item.Id).Take(250000).ToArray(), providers, DateTimeOffset.UtcNow);
         var temp = Path.Combine(directory, "index.tmp");
         await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(next), ct);
         File.Move(temp, Path.Combine(directory, "index.json"), overwrite: true);

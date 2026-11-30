@@ -31,7 +31,7 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
         if (enabled.Length == 0) return new([], 0, 0, 0, engine.Status());
         var watch = Stopwatch.StartNew();
         using var searchTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        searchTimeout.CancelAfter(TimeSpan.FromSeconds(22));
+        searchTimeout.CancelAfter(TimeSpan.FromSeconds(90));
         var scope = searchTimeout.Token;
         var host = await engine.StartAsync(string.Join('\n', enabled), scope);
         var key = ("search", host, term.ToLowerInvariant());

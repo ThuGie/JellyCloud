@@ -11,9 +11,7 @@ if(!channel)throw Error('JellyCloud channel is unavailable for your account.');
 const folders=(await get('Channels/'+channel.Id+'/Items')).Items;
 const folder=folders.find(item=>item.Name==='Indexed catalog');
 if(!folder)throw Error('Reopen JellyCloud to refresh the channel.');
-const positionReply=await fetch('../JellyCloud/CatalogIndex/Position/'+encodeURIComponent(wanted));
-if(!positionReply.ok)throw Error('This title is no longer indexed.');
-const position=await positionReply.json();
+const position=await get('JellyCloud/CatalogIndex/Position/'+encodeURIComponent(wanted));
 for(let start=position;start<=position;start++){
 const page=await get('Channels/'+channel.Id+'/Items',{folderId:folder.Id,startIndex:start,limit:1,fields:'ProviderIds'});
 const match=page.Items.find(item=>item.ProviderIds?.JellyCloudIndex===wanted);

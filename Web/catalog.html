@@ -5,29 +5,28 @@
 :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#10191f;color:#edf5fa}body{margin:0}main{max-width:1280px;margin:auto;padding:32px 24px}h1{font-size:clamp(2rem,5vw,3.4rem);letter-spacing:-.035em;margin:0 0 12px}p{color:#bfd0db;line-height:1.5;max-width:70ch}.filters{display:flex;gap:12px;flex-wrap:wrap;margin:28px 0}input,select,button{font:inherit;background:#1b2a33;color:inherit;border:1px solid #496170;border-radius:8px;padding:12px}input{flex:1;min-width:180px}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}:focus-visible{outline:2px solid #a6e8f7;outline-offset:3px}#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:24px 18px}article{min-width:0}img,.poster{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:10px;background:#20313d}a{color:#a6e8f7}dialog{background:#172129;color:#edf5fa;border:1px solid #496170;border-radius:12px;max-width:560px;padding:24px}dialog::backdrop{background:#000b}h2{font-size:1rem;line-height:1.4;margin:10px 0 5px}small{color:#bfd0db}#status{min-height:24px;margin:18px 0}footer{display:flex;gap:14px;align-items:center;justify-content:center;margin:36px 0}details{margin:24px 0;color:#bfd0db}li{margin:10px 0}::selection{background:#a6e8f7;color:#10191f}
 </style>
 <main><h1>JellyCloud catalog</h1><p>Explore titles discovered from enabled providers. Availability depends on the source. The index refreshes daily.</p>
-<form class="filters"><input id="query" type="search" maxlength="100" aria-label="Search titles" placeholder="Search movies and series"><select id="provider" aria-label="Provider"><option value="">All providers</option></select><button>Search</button></form>
+<form class="filters"><input id="query" type="search" maxlength="100" aria-label="Search titles" placeholder="Search movies and series"><select id="media" aria-label="Media type"><option value="">Movies and series</option><option value="Movie">Movies</option><option value="Series">Series</option></select><select id="provider" aria-label="Provider"><option value="">All providers</option></select><button>Search</button></form>
 <div id="status" role="status" aria-live="polite"></div><div id="grid"></div>
 <footer><button id="previous">Previous</button><span id="page"></span><button id="next">Next</button></footer>
 <details><summary>Provider coverage</summary><p>Browse feeds can be incomplete. A repeated or empty page ends a provider refresh. Failed refreshes retain previously discovered titles.</p><ul id="coverage"></ul></details>
-</main><dialog><h2 id="detailName"></h2><p id="detailInfo"></p><p>Open this title in Jellyfin to view episodes and play. A Jellyfin account is required.</p><a id="openJellyfin">Open in Jellyfin</a><p><button id="closeDetail">Close</button></p></dialog>
+</main><dialog><h2 id="detailName"></h2><p id="detailInfo"></p><p>Open this title in Jellyfin to view episodes and play. A Jellyfin account is required.</p><div id="openJellyfin"></div><p><button id="closeDetail">Close</button></p></dialog>
 <script>
 document.querySelector('#closeDetail').onclick=()=>document.querySelector('dialog').close();
-const $=s=>document.querySelector(s);let skip=0,total=0,request;
+const $=s=>document.querySelector("#jellyCloudCatalog").querySelector(s);let skip=0,total=0,request;
 function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n}
 async function load(){
 request?.abort();request=new AbortController();$('#status').textContent='Loading catalog…';
 try{
-const params=new URLSearchParams({query:$('#query').value,provider:$('#provider').value,skip,limit:48});
-const response=await fetch('../CatalogIndex?'+params,{signal:request.signal});if(!response.ok)throw Error();
-const data=await response.json();total=data.total;
+const params=new URLSearchParams({query:$('#query').value,provider:$('#provider').value,media:$('#media').value,skip,limit:48});
+const data=await ApiClient.getJSON(ApiClient.getUrl('JellyCloud/CatalogIndex')+'?'+params);total=data.total;
 const selected=$('#provider').value;
 $('#provider').replaceChildren(new Option('All providers',''),...data.providers.map(p=>new Option(p.name,p.name)));$('#provider').value=selected;
 $('#grid').replaceChildren(...data.items.map(item=>{
 const card=node('article','');if(item.poster){const image=document.createElement('img');image.src=item.poster;image.alt='';image.loading='lazy';image.referrerPolicy='no-referrer';card.append(image)}else{const blank=node('div','');blank.className='poster';card.append(blank)}
-const heading=node('h2','');const link=node('a',item.name);link.href='#'+item.id;link.onclick=e=>{e.preventDefault();document.querySelector('#detailName').textContent=item.name;document.querySelector('#detailInfo').textContent=[item.provider,item.type,item.year].filter(Boolean).join(' · ');document.querySelector('#openJellyfin').href='#/configurationpage?name=JellyCloudOpen&catalogId='+encodeURIComponent(item.id);document.querySelector('dialog').showModal()};heading.append(link);card.append(heading,node('small',[item.provider,item.type,item.year].filter(Boolean).join(' · ')));return card}));
+const heading=node('h2','');const link=node('a',item.name);link.href='#'+item.id;link.onclick=e=>{e.preventDefault();document.querySelector('#detailName').textContent=item.name;document.querySelector('#detailInfo').textContent=[item.provider,item.type,item.year].filter(Boolean).join(' · ');const target=document.querySelector('#openJellyfin');target.replaceChildren(...item.sources.map(source=>{const a=node('a','Open '+source.provider);a.href='#/configurationpage?name=JellyCloudOpen&catalogId='+encodeURIComponent(source.id);a.style.display='block';a.style.padding='12px 0';return a}));target.removeAttribute('href');document.querySelector('dialog').showModal()};heading.append(link);card.append(heading,node('small',[item.provider,item.type,item.year].filter(Boolean).join(' · ')));return card}));
 $('#coverage').replaceChildren(...data.providers.map(p=>node('li',p.name+' — '+p.found+' titles in last refresh · '+p.pages+' pages · '+p.state)));
 $('#status').textContent=total+' indexed titles'+(data.updated?' · Updated '+new Date(data.updated).toLocaleString():' · Initial refresh pending')+(data.refreshing?' · Refresh in progress':'');
 $('#page').textContent=total?Math.floor(skip/48)+1+' / '+Math.ceil(total/48):'0 / 0';$('#previous').disabled=skip===0;$('#next').disabled=skip+48>=total;
 }catch(e){if(e.name!=='AbortError')$('#status').textContent='Catalog unavailable. Try refreshing the page.'}}
-$('form').addEventListener('submit',e=>{e.preventDefault();skip=0;load()});$('#provider').addEventListener('change',()=>{skip=0;load()});$('#previous').onclick=()=>{skip=Math.max(0,skip-48);load()};$('#next').onclick=()=>{skip+=48;load()};load();
+$('form').addEventListener('submit',e=>{e.preventDefault();skip=0;load()});$('#provider').addEventListener('change',()=>{skip=0;load()});$('#media').addEventListener('change',()=>{skip=0;load()});$('#previous').onclick=()=>{skip=Math.max(0,skip-48);load()};$('#next').onclick=()=>{skip+=48;load()};load();
 </script></div></div></html>
