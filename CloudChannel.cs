@@ -13,11 +13,11 @@ using Microsoft.Extensions.Logging;
 
 namespace JellyCloud;
 
-public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder encoder, CloudstreamProvider cloudstream) : IChannel, IRequiresMediaInfoCallback, IHasCacheKey
+public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder encoder, CloudstreamProvider cloudstream, CatalogIndex catalogIndex) : IChannel, IRequiresMediaInfoCallback, IHasCacheKey
 {
     public string Name => "JellyCloud";
     public string Description => "Browse Cloudstream providers available in Jellyfin.";
-    public string DataVersion => "6";
+    public string DataVersion => "7";
     public string HomePageUrl => "https://github.com/phisher98/cloudstream-extensions-phisher";
     public ChannelParentalRating ParentalRating => ChannelParentalRating.Adult;
 
@@ -57,6 +57,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
             if (config.EnableIptv) root.Add(Folder("provider", "IPTV Player"));
             if (addons.Length > 0) root.Add(Folder("stremio", "Stremio Add-ons"));
             if (CloudstreamProvider.Enabled(config).Length > 0) root.Add(Folder("cs", "Cloudstream Extensions"));
+            root.Add(Folder("indexed", "Indexed catalog"));
             root.AddRange(searches.Select(value => Folder("search-" + PlaylistProvider.Key(value), value)));
             items = root;
         }
@@ -73,6 +74,14 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
                         IndexNumber = int.TryParse(episode.Number, out var number) ? number : null
                     })
                 : [];
+        }
+        else if (query.FolderId == "indexed")
+        {
+            items = catalogIndex.Filter(config, null, null).Select(entry => {
+                var item = CloudstreamItem(entry.Title);
+                item.ProviderIds["JellyCloudIndex"] = entry.Id;
+                return item;
+            });
         }
         else if (query.FolderId == "cs")
         {

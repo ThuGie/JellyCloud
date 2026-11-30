@@ -51,7 +51,8 @@ public sealed class CatalogIndex : BackgroundService
             try
             {
                 if (Plugin.Current?.Configuration is { EnableCatalogIndex: true } config &&
-                    (Snapshot.Updated is null || DateTimeOffset.UtcNow - Snapshot.Updated > TimeSpan.FromHours(24)))
+                    (Snapshot.Updated is null || DateTimeOffset.UtcNow - Snapshot.Updated > TimeSpan.FromHours(24)
+                     || CloudstreamProvider.Enabled(config).Any(package => !Snapshot.Providers.Any(state => state.Package == package))))
                     await RefreshAsync(config, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
@@ -59,7 +60,7 @@ public sealed class CatalogIndex : BackgroundService
             {
                 logger.LogWarning("Catalog refresh failed ({Type}).", error.GetType().Name);
             }
-            await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken);
+            await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
         }
     }
 
@@ -72,7 +73,7 @@ public sealed class CatalogIndex : BackgroundService
             var enabled = CloudstreamProvider.Enabled(config);
             var titles = Snapshot.Titles.ToDictionary(item => item.Id, StringComparer.Ordinal);
             var statuses = Snapshot.Providers.ToDictionary(item => item.Package, StringComparer.Ordinal);
-            foreach (var package in enabled)
+            foreach (var package in enabled.OrderBy(package => statuses.ContainsKey(package)))
             {
                 var seen = new HashSet<string>(StringComparer.Ordinal);
                 var added = 0;

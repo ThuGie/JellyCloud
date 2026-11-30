@@ -51,6 +51,7 @@ public sealed class Plugin : BasePlugin<Configuration>, IHasWebPages
 
     public IEnumerable<PluginPageInfo> GetPages()
     {
+        yield return new() { Name = "JellyCloudOpen", EmbeddedResourcePath = "JellyCloud.Web.open.html" };
         yield return new() { Name = "JellyCloud", EmbeddedResourcePath = "JellyCloud.Web.settings.html", EnableInMainMenu = true, DisplayName = "JellyCloud", MenuIcon = "cloud" };
     }
 }

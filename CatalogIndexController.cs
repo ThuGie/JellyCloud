@@ -30,7 +30,8 @@ public sealed class CatalogIndexController(CatalogIndex index) : ControllerBase
         return Ok(new
         {
             total = selected.Count(), updated = index.Snapshot.Updated, refreshing = index.Refreshing,
-            providers = index.Snapshot.Providers.Where(item => enabled.Contains(item.Package)).Select(item => new
+            providers = enabled.Select(package => index.Snapshot.Providers.FirstOrDefault(state => state.Package == package)
+                ?? new IndexedProvider(package, 0, 0, "Queued for indexing", DateTimeOffset.MinValue)).Select(item => new
             {
                 name = item.Package, pages = item.Pages, found = item.Found, state = item.State, updated = item.Checked
             }),
