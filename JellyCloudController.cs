@@ -138,6 +138,18 @@ public sealed class JellyCloudController(CloudstreamProvider cloudstream, Clouds
             .Select(match => new { name = match.Name, group = match.Group, provider = match.Provider }));
     }
 
+    [HttpPost("Engine/Settings/{package}")]
+    public async Task<IActionResult> ExtensionSettings(string package, [FromBody] ExtensionSettingsRequest request, CancellationToken ct)
+    {
+        if (Plugin.Current?.Configuration is not { } config) return NotFound();
+        try { return Ok(await cloudstream.SettingsAsync(config, package, request.Session, request.Node, request.Action, request.Value, ct)); }
+        catch (Exception error) when (CloudstreamProvider.IsExpected(error, ct))
+        {
+            return Problem("This extension could not open its settings in the headless engine.", statusCode: 502);
+        }
+    }
+
+    public sealed record ExtensionSettingsRequest(int? Session, int? Node, string? Action, string? Value);
     [HttpGet("Engine")]
     public IActionResult EngineStatus() => Ok(engine.Status());
 

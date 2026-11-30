@@ -111,6 +111,7 @@
     const saveSearch = find('#jc-save-search');
     const status = find('#jc-status');
     let catalog;
+    let extensionScreen;
     let settingsBusy = false;
     let searched = '';
 
@@ -128,7 +129,65 @@
         li.append(text);
         return li;
     };
-    const updateCatalog = () => {
+    const settingsHost = element('section', '');
+    settingsHost.className = 'jc-panel';
+    settingsHost.hidden = true;
+    find('.jc').append(settingsHost);
+    async function showExtensionSettings(entry, session, nodeId, action, value) {
+        settingsHost.hidden = false;
+        settingsHost.replaceChildren(element('h2', entry.name + ' settings'), element('p', 'Loading settings…'));
+        try {
+            const state = await ApiClient.ajax({
+                type: 'POST', url: ApiClient.getUrl('JellyCloud/Engine/Settings/' + encodeURIComponent(entry.id)),
+                contentType: 'application/json', dataType: 'json',
+                data: JSON.stringify({Session:session ?? null,Node:nodeId ?? null,Action:action ?? null,Value:value == null ? null : String(value)})
+            });
+            extensionScreen = state.session;
+            settingsHost.replaceChildren(element('h2', entry.name + ' settings'));
+            function render(node, parent) {
+                if (!node || node.hidden) return;
+                const group = element('div', '');
+                group.style.margin = '12px 0';
+                const label = node.label || node.text || node.hint || '';
+                let control;
+                if (node.kind === 'input' || node.kind === 'edit' || node.input) {
+                    const field = element('label', label);
+                    field.className = 'jc-field';
+                    control = document.createElement('input');
+                    control.type = node.input === 'password' ? 'password' : 'text';
+                    control.value = node.text || '';
+                    control.addEventListener('change', () => showExtensionSettings(entry, state.session, node.id, 'text', control.value));
+                    field.append(control); group.append(field);
+                } else if (typeof node.checked === 'boolean') {
+                    const field = element('label', label);
+                    field.className = 'jc-check';
+                    control = document.createElement('input'); control.type = 'checkbox'; control.checked = node.checked;
+                    control.addEventListener('change', () => showExtensionSettings(entry, state.session, node.id, 'check', control.checked));
+                    field.prepend(control); group.append(field);
+                } else if (node.tappable) {
+                    control = element('button', label || 'Open');
+                    control.type = 'button';control.className = 'jc-action';
+                    control.onclick = () => showExtensionSettings(entry, state.session, node.id, 'click');
+                    group.append(control);
+                } else if (label) group.append(element(node.heading ? 'h3' : 'p', label));
+                if (control) control.disabled = node.enabled === false;
+                for (const child of node.children || []) render(child, group);
+                parent.append(group);
+            }
+            for (const window of state.windows || []) {
+                if (window.title) settingsHost.append(element('h3', window.title));
+                render(window.root, settingsHost);
+            }
+            if (!(state.windows || []).length) settingsHost.append(element('p','The extension closed its screen or has no displayable controls.'));
+        } catch {
+            settingsHost.replaceChildren(element('h2',entry.name + ' settings'),
+                element('p','This extension has no accessible settings screen in the server engine. Enable it first. Some screens require Android.'));
+        }
+        const close = element('button','Close settings');close.type='button';close.className='jc-action';
+        close.onclick=()=>{settingsHost.hidden=true;};
+        settingsHost.append(close);
+        settingsHost.scrollIntoView({block:'start',behavior:'smooth'});
+    }    const updateCatalog = () => {
         const term = find('#jc-filter').value.trim().toLowerCase();
         const results = [...(catalog || [])].filter((entry) =>
             [entry.name, entry.language, entry.description].some((field) => (field || '').toLowerCase().includes(term)));
@@ -187,7 +246,24 @@
             });
             const actions = element('div', '');
             actions.className = 'jc-actions';
-            actions.append(enable, button);
+            const settings = element('button','Settings');
+            settings.type='button';settings.className='jc-action';
+            settings.onclick=()=>{
+                if (['OneTouchTV','ToonTales'].includes(entry.id)) {
+                    settingsHost.hidden=false;
+                    settingsHost.replaceChildren(element('h2',entry.name+' settings'),
+                        element('p','This native provider has no additional options.'));
+                    const close=element('button','Close settings');close.type='button';close.className='jc-action';
+                    close.onclick=()=>{settingsHost.hidden=true};settingsHost.append(close);
+                    settingsHost.scrollIntoView({block:'start'});
+                } else if (entry.id==='IPTVPlayer' || entry.id==='StremioAddon') {
+                    page.querySelector('[data-panel="provider"]').click();
+                    const field=form.elements[entry.id==='IPTVPlayer'?'playlist':'stremio'];
+                    const details=field.closest('details');if(details)details.open=true;
+                    field.focus();
+                } else showExtensionSettings(entry);
+            };
+            actions.append(enable, settings, button);
             li.append(actions);
             return li;
         }));

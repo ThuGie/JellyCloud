@@ -82,6 +82,30 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine)
         return result;
     }
 
+    internal async Task<object> SettingsAsync(Configuration config, string package, int? session, int? node, string? action, string? value, CancellationToken ct)
+    {
+        var (host, extension) = await GetExtensionAsync(config, package, ct);
+        int screen;
+        if (session is null)
+        {
+            var opened = await host.CallAsync("openSettings", new { path = extension.Path }, TimeSpan.FromSeconds(6), ct);
+            screen = CloudstreamJson.Number(opened, "session") ?? throw new InvalidDataException("No settings session.");
+        }
+        else
+        {
+            screen = session.Value;
+            if (!host.Screens.TryGetValue(screen, out var existing) ||
+                CloudstreamJson.Text(existing, "plugin") != extension.Path) throw new InvalidDataException("Settings session expired.");
+            if (action is not ("click" or "check" or "text" or "select" or "slide" or "close"))
+                throw new InvalidDataException("Unsupported settings action.");
+            object? typedValue = value;
+            if (action == "check") typedValue = value == "true";
+            if (action is "select" or "slide") typedValue = int.TryParse(value, out var number) ? number : 0;
+            await host.CallAsync("uiAction", new { session = screen, node = node ?? -1, action, value = typedValue }, TimeSpan.FromSeconds(6), ct);
+        }
+        await Task.Delay(200, ct);
+        return host.Screens.TryGetValue(screen, out var state) ? state : new { session = screen, windows = Array.Empty<object>() };
+    }
     internal async Task<CloudstreamTitle[]> BrowseAsync(Configuration config, string package, CancellationToken ct, int page = 1)
     {
         var (host, extension) = await GetExtensionAsync(config, package, ct);

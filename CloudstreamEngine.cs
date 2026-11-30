@@ -131,6 +131,7 @@ internal sealed class EngineProcess : IDisposable
     }
 
     public string SettingsKey { get; }
+    public ConcurrentDictionary<int, JsonElement> Screens { get; } = new();
     public ConcurrentDictionary<string, Lazy<Task<CloudstreamExtension>>> Extensions { get; } = new(StringComparer.Ordinal);
     public bool Alive => Volatile.Read(ref disposed) == 0 && !process.HasExited;
     public long RssMiB
@@ -176,6 +177,10 @@ internal sealed class EngineProcess : IDisposable
             while (await process.StandardOutput.ReadLineAsync() is { } line)
             {
                 using var message = JsonDocument.Parse(line);
+                var eventName = CloudstreamJson.Text(message.RootElement, "event");
+                var session = CloudstreamJson.Number(message.RootElement, "session");
+                if (eventName == "ui" && session is { } opened) Screens[opened] = message.RootElement.Clone();
+                if (eventName == "uiClosed" && session is { } closed) Screens.TryRemove(closed, out _);
                 if (!message.RootElement.TryGetProperty("id", out var id) || !id.TryGetInt64(out var number)
                     || !replies.TryRemove(number, out var reply)) continue;
                 if (message.RootElement.TryGetProperty("error", out _))
