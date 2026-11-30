@@ -12,7 +12,7 @@ namespace JellyCloud;
 [ApiController]
 [Authorize]
 [Route("JellyCloud/CatalogIndex")]
-public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvider cloudstream, IChannelManager channels, ILibraryManager library, IUserManager users) : ControllerBase
+public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvider cloudstream, IChannelManager channels, ILibraryManager library, IUserManager users, CatalogMetadata jellyfinMetadata) : ControllerBase
 {
 
     private static readonly SemaphoreSlim OpenLock = new(1);
@@ -25,6 +25,14 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
         if (entry is null) return NotFound();
         try { await index.RememberAsync([await cloudstream.ClassifyAsync(config, entry.Title, ct)], ct); }
         catch (Exception error) when (CloudstreamProvider.IsExpected(error, ct)) { }
+        var enriched = index.Filter(config, null, null).FirstOrDefault(item => item.Id == entry.Id)?.Title ?? entry.Title;
+        if (enriched.JellyfinChecked is null || enriched.Ids is null || string.IsNullOrWhiteSpace(enriched.Overview)) {
+            using var metadataTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            metadataTimeout.CancelAfter(TimeSpan.FromSeconds(10));
+            try { enriched = await jellyfinMetadata.EnrichAsync(enriched, metadataTimeout.Token); }
+            catch (Exception error) when (CloudstreamProvider.IsExpected(error, ct)) { }
+            await index.RememberAsync([enriched with { JellyfinChecked = DateTimeOffset.UtcNow }], ct);
+        }
         var claim = User.FindFirst("Jellyfin-UserId") ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);
         if (!Guid.TryParse(claim?.Value, out var userId)) return Unauthorized();
         var available = await channels.GetChannelsInternalAsync(new ChannelQuery { UserId = userId });
