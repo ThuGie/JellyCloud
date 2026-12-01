@@ -35,6 +35,7 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
 {
     public void RegisterServices(IServiceCollection services, IServerApplicationHost applicationHost)
     {
+        services.AddHostedService<StockCatalogWeb>();
         services.AddSingleton<CloudstreamEngine>();
         services.AddSingleton<CloudstreamProvider>();
         services.AddSingleton<StreamRelay>();
