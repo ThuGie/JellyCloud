@@ -61,7 +61,10 @@ public sealed class CatalogMediaController(ILibraryManager library, IUserManager
         var sources = native ? (await media.GetPlaybackMediaSources(item, Account(), true, false, ct)).ToArray()
             : await CloudChannel.NativeOneTouchAsync(config, reference, episode, ct) ?? await providers.StreamsAsync(config, reference, episode, ct);
         if (sources.FirstOrDefault() is not { } source) throw new InvalidDataException("This source returned no downloadable video. Try another source.");
-        if (!native) source = relay.Wrap(source);
+        // Downloads must keep redirects and DNS resolution behind the relay's
+        // public-address checks, including plain MP4 sources without headers.
+        if (!(Uri.TryCreate(source.Path, UriKind.Absolute, out var path) && path.IsLoopback
+            && path.AbsolutePath.StartsWith("/JellyCloud/Stream/", StringComparison.Ordinal))) source = relay.Wrap(source, force: true);
         Cache.Set(("source", item.Id), source, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(3) });
         return source;
     }
@@ -101,6 +104,7 @@ public sealed class CatalogMediaController(ILibraryManager library, IUserManager
         if (Item(id) is not { IsFolder: false } item || Account() is not { } user) return NotFound();
         try {
             var source = item.IsFileProtocol && System.IO.File.Exists(item.Path) ? null : await Source(item, ct);
+            if (source?.Container == "dash") return Problem("This source uses a format that cannot be downloaded here. Choose another source.", statusCode: 502);
             foreach (var old in Tickets.Where(pair => pair.Value.Expires < DateTimeOffset.UtcNow).ToArray()) Tickets.TryRemove(old.Key, out _);
             if (Tickets.Count >= 64) return StatusCode(429);
             var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
@@ -129,7 +133,7 @@ public sealed class CatalogMediaController(ILibraryManager library, IUserManager
                 RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var arg in new[] { "-nostdin", "-loglevel", "error", "-protocol_whitelist", "http,https,tcp,tls,crypto",
                 "-i", ticket.Source.Path, "-map", "0:v:0", "-map", "0:a?", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-                "-movflags", "+frag_keyframe+empty_moov", "-f", "mp4", "pipe:1" }) args.ArgumentList.Add(arg);
+                "-threads", "2", "-movflags", "+frag_keyframe+empty_moov", "-f", "mp4", "pipe:1" }) args.ArgumentList.Add(arg);
             using var process = Process.Start(args) ?? throw new IOException("Download could not start.");
             process.ErrorDataReceived += (_, _) => { }; process.BeginErrorReadLine();
             using var cancellation = ct.Register(() => { try { if (!process.HasExited) process.Kill(true); } catch (InvalidOperationException) { } });

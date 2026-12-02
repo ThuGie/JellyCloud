@@ -41,10 +41,10 @@ public sealed class StreamRelay(IServerApplicationHost host)
     }
     private readonly ConcurrentDictionary<string,Session> sessions = new();
     private readonly object gate = new();
-    internal MediaSourceInfo Wrap(MediaSourceInfo source)
+    internal MediaSourceInfo Wrap(MediaSourceInfo source, bool force = false)
     {
         if (source.Container == "dash") return source;
-        if (source.RequiredHttpHeaders.Count == 0 && source.Container != "hls") return source;
+        if (!force && source.RequiredHttpHeaders.Count == 0 && source.Container != "hls") return source;
         source = JsonSerializer.Deserialize<MediaSourceInfo>(JsonSerializer.Serialize(source))!;
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var root = new Uri(source.Path);
