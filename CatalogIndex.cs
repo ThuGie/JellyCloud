@@ -14,6 +14,8 @@ public sealed class CatalogIndex : BackgroundService
     private readonly SemaphoreSlim refresh = new(1);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IndexedTitle> discovered = new();
     private IndexSnapshot snapshot = new([], [], null);
+    private long revision;
+    internal long Revision => Interlocked.Read(ref revision);
     public CatalogIndex(IApplicationPaths paths, CloudstreamProvider provider, ILogger<CatalogIndex> logger)
     {
         directory = Path.Combine(paths.DataPath, "jellycloud-catalog");
@@ -63,8 +65,14 @@ public sealed class CatalogIndex : BackgroundService
             if (previous?.Title.MetadataChecked is not null && title.MetadataChecked is null)
                 merged = title with { Name = previous.Title.Name, Type = previous.Title.Type, Year = title.Year ?? previous.Title.Year,
                     Genres = (title.Genres ?? []).Concat(previous.Title.Genres ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
-                    Overview = previous.Title.Overview, Ids = previous.Title.Ids, MetadataChecked = previous.Title.MetadataChecked, JellyfinChecked = previous.Title.JellyfinChecked };
+                    Overview = previous.Title.Overview, Ids = previous.Title.Ids, MetadataChecked = previous.Title.MetadataChecked, JellyfinChecked = previous.Title.JellyfinChecked,
+                    Versions = previous.Title.Versions, AudioLanguages = previous.Title.AudioLanguages, SubtitleLanguages = previous.Title.SubtitleLanguages };
+            if (previous is not null) merged = merged with {
+                Versions = merged.Versions ?? previous.Title.Versions,
+                AudioLanguages = merged.AudioLanguages ?? previous.Title.AudioLanguages,
+                SubtitleLanguages = merged.SubtitleLanguages ?? previous.Title.SubtitleLanguages };
             discovered[id] = new(id, merged, previous?.Seen ?? DateTimeOffset.UtcNow);
+            Interlocked.Increment(ref revision);
         }
         if (persist) await SaveDiscoveredAsync(ct);
     }

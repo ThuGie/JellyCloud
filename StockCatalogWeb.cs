@@ -74,13 +74,14 @@ public sealed class StockCatalogWeb(ILogger<StockCatalogWeb> logger) : IHostedSe
 [Route("JellyCloud/Web")]
 public sealed class StockCatalogAssetsController : ControllerBase
 {
-    [HttpGet("{version}/catalog.js")]
-    public IActionResult Script(string version)
+    [HttpGet("{version}/{asset}")]
+    public IActionResult Script(string version, string asset)
     {
         if (version != typeof(Plugin).Assembly.GetName().Version!.ToString()) return NotFound();
-        var stream = typeof(Plugin).Assembly.GetManifestResourceStream("JellyCloud.Web.catalog-client.js");
+        if (asset is not ("catalog.js" or "catalog.css")) return NotFound();
+        var stream = typeof(Plugin).Assembly.GetManifestResourceStream("JellyCloud.Web." + (asset == "catalog.js" ? "catalog-client.js" : "catalog.css"));
         if (stream is null) return NotFound();
         Response.Headers.CacheControl = "public, max-age=31536000, immutable";
-        return File(stream, "text/javascript");
+        return File(stream, asset == "catalog.js" ? "text/javascript" : "text/css");
     }
 }

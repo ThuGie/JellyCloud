@@ -14,7 +14,7 @@ public sealed class CatalogEnricher(CatalogIndex index, CloudstreamProvider sour
             { await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken); continue; }
             var items = index.Filter(config, null, null).ToArray();
             var budget = Math.Clamp(config.CatalogMetadataPerDay, 0, 10000) - items.Count(item => item.Title.JellyfinChecked > DateTimeOffset.UtcNow.AddDays(-1));
-            var candidates = items.Where(item => item.Title.JellyfinChecked is null || item.Title.JellyfinChecked < DateTimeOffset.UtcNow.AddDays(-30))
+            var candidates = items.Where(item => item.Title.Versions is null || item.Title.JellyfinChecked is null || item.Title.JellyfinChecked < DateTimeOffset.UtcNow.AddDays(-30))
                 .GroupBy(item => item.Title.Package).SelectMany(group => group.OrderByDescending(item => item.Title.Year).Take(1)).Take(Math.Min(32, Math.Max(0, budget))).ToArray();
             foreach (var candidate in candidates)
             {

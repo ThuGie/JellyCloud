@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-02T00:00:00Z",
+  "title": "Design System: JellyCloud Catalog",
+  "extensions": {
+    "colorMeta": {
+      "accent": { "role": "primary", "displayName": "Warm amber" },
+      "bg": { "role": "neutral", "displayName": "Slate ground" },
+      "panel": { "role": "neutral", "displayName": "Blue slate" },
+      "ink": { "role": "neutral", "displayName": "Warm white" }
+    },
+    "typographyMeta": {
+      "headline": { "displayName": "Catalog heading", "purpose": "Catalog and title headings." },
+      "title": { "displayName": "Poster title", "purpose": "Two-line title below artwork." }
+    },
+    "shadows": [],
+    "motion": [
+      { "name": "poster-hover", "value": "transform 200ms cubic-bezier(.16,1,.3,1)", "purpose": "Scale poster artwork to 1.035 on hover inside its clipped container." },
+      { "name": "detail-entry", "value": "220ms cubic-bezier(.16,1,.3,1)", "purpose": "Translate detail from 6px below to its resting position." },
+      { "name": "loading-spinner", "value": "800ms linear infinite", "purpose": "Rotate request indicator; disabled with all animations and transitions under prefers-reduced-motion: reduce." }
+    ],
+    "breakpoints": [
+      { "name": "wide-min", "value": "1600px" },
+      { "name": "five-columns-max", "value": "1100px" },
+      { "name": "four-columns-max", "value": "800px" },
+      { "name": "filter-default-open-min", "value": "760px" },
+      { "name": "phone-max", "value": "600px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary watch, open or search action.",
+      "html": "<button class=\"primary\">Watch</button>",
+      "css": ".primary{font:650 16px/1.5 system-ui,sans-serif;min-height:44px;background:#efb979;color:#261e14;border:0;border-radius:8px;padding:10px 18px;cursor:pointer}.primary:hover{background:#ffcb90}.primary:focus-visible{outline:2px solid #efb979;outline-offset:4px}.primary:disabled{opacity:.5;cursor:default}"
+    },
+    {
+      "name": "Download action",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Secondary download action alongside watch or open.",
+      "html": "<button class=\"secondary\">Download</button>",
+      "css": ".secondary{font:650 16px/1.5 system-ui,sans-serif;min-height:44px;background:#242d3a;color:#f1eee8;border:0;border-radius:8px;padding:10px 18px;cursor:pointer}.secondary:hover{background:#303c4c}.secondary:focus-visible{outline:2px solid #efb979;outline-offset:4px}.secondary:disabled{opacity:.5;cursor:default}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Screening Library",
+    "overview": "The approved screening-library direction uses poster art, restrained slate surfaces, warm amber actions and familiar system typography. Its professional character comes from clear hierarchy, compact controls and readable source and episode lists. This system covers the catalog; settings retain their separate root specification.",
+    "keyCharacteristics": ["Poster-led browsing with quiet metadata", "Tonal depth and restrained corners", "Explicit version and language information, including unknown data"],
+    "rules": [],
+    "dos": ["Do retain slate tonal layers, warm amber emphasis and system typography.", "Do preserve visible labels, keyboard focus, wrapping actions and reduced-motion behavior.", "Do distinguish unreported language/version data from confirmed availability."],
+    "donts": ["Don't introduce shadows or decorative display typography into this catalog system.", "Don't treat this surface-specific specification as a replacement for the settings design system."]
+  }
+}

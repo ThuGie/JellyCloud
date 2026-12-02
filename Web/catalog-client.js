@@ -1,103 +1,80 @@
 (() => {
-    if (window.__jellycloudCatalogBoot) return;
-    window.__jellycloudCatalogBoot = true;
-    let view;
-    const client = () => {
-        const api = window.ApiClient;
-        return api?.getCurrentUserId?.() && api?.accessToken?.() ? api : null;
-    };
-    const owner = api => api.serverId() + ':' + api.getCurrentUserId();
-    const node = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
-    function mount(api) {
-        const host = node('div'); host.id = 'jellycloud-stock-catalog';
-        Object.assign(host.style, { position: 'fixed', inset: '4rem 0 0', zIndex: '9', overflow: 'auto' });
-        const shadow = host.attachShadow({ mode: 'open' });
-        const style = node('style'); style.textContent = `
-            :host{color:var(--jf-palette-text-primary,#eee);background:var(--jf-palette-background-default,#101010);font-family:inherit;color-scheme:dark}
-            *{box-sizing:border-box}main{max-width:84rem;margin:auto;padding:1.5rem}h1{font-size:2rem;margin:0 0 1rem}h2{font-size:1rem;margin:.5rem 0;line-height:1.4}p{line-height:1.55;max-width:70ch}a{color:inherit}button,input,select{font:inherit;color:inherit;background:#242424;border:1px solid #676767;border-radius:.3rem;padding:.65rem .8rem}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:2px solid #00a4dc;outline-offset:3px}label{display:grid;gap:.35rem}form,.actions{display:flex;gap:.75rem;flex-wrap:wrap;align-items:end}form{margin:1rem 0}input{min-width:12rem}select{max-width:100%}.status{min-height:1.6rem;color:#c5c5c5}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:1.5rem 1rem}.card{padding:0;border:0;background:transparent;text-align:left;width:100%;align-self:start}.art{width:100%;aspect-ratio:2/3;object-fit:cover;background:#292929;border-radius:.45rem;display:block}.meta{font-size:.875rem;line-height:1.5;color:#c5c5c5}.pager{justify-content:center;margin:2rem 0}.detail{display:flex;gap:1.5rem;margin-top:1.5rem}.detail>.art{width:10rem;flex-shrink:0;align-self:start}.primary{background:#00a4dc;color:#061722;border-color:transparent}.detail .actions{margin:1rem 0}::selection{background:#00a4dc;color:#061722}@media(max-width:600px){main{padding:1rem}h1{font-size:1.6rem}.detail{gap:1rem}.detail>.art{width:5rem}input{min-width:0;width:100%}form>label:first-child{width:100%}}
-        `;
-        const main = node('main'); shadow.append(style, main); document.body.append(host);
-        const state = { host, api, key: owner(api), active: null, page: 0, query: '', media: '', provider: '', genre: '', sort: 'latest' };
-        const alive = () => view === state && client() && owner(client()) === state.key;
-        async function request(path, query = {}, post = false) {
-            const url = new URL(api.getUrl(path), location.href);
-            if (url.origin !== location.origin) throw Error('Unexpected server origin.');
-            for (const [key, value] of Object.entries(query)) if (value !== '') url.searchParams.set(key, value);
-            const headers = {}; api.setRequestHeaders(headers);
-            const response = await fetch(url, { headers, signal: state.active.signal, cache: 'no-store', method: post ? 'POST' : 'GET' });
-            if (!alive()) throw Error('Account changed.');
-            if (!response.ok) throw Error(response.status === 401 || response.status === 403 ? 'Sign in to Jellyfin to browse this catalog.' : 'The catalog request failed. Please try again.');
-            return response.json();
+    if(window.__jellycloudCatalogBoot)return;window.__jellycloudCatalogBoot=true;
+    const stylesheet=new URL('catalog.css',document.currentScript.src).href;let view;
+    const client=()=>window.ApiClient?.getCurrentUserId?.()&&window.ApiClient?.accessToken?.()?window.ApiClient:null;
+    const owner=api=>api.serverId()+':'+api.getCurrentUserId();
+    const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e;};
+    const paths={search:'M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',back:'M19 12H5m7-7-7 7 7 7',arrow:'m9 5 7 7-7 7',download:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',close:'m6 6 12 12M6 18 18 6',film:'M3 3h18v18H3zM7 3v18M17 3v18M3 8h4m-4 8h4M17 8h4m-4 8h4'};
+    function icon(name){const e=document.createElementNS('http://www.w3.org/2000/svg','svg');e.setAttribute('viewBox','0 0 24 24');e.setAttribute('class','icon');e.setAttribute('aria-hidden','true');const p=document.createElementNS(e.namespaceURI,'path');p.setAttribute('d',paths[name]);e.append(p);return e;}
+    function button(text,action,cls='secondary',glyph){const b=node('button',undefined,cls);b.type='button';if(glyph)b.append(icon(glyph));b.append(node('span',text));b.onclick=action;return b;}
+    const field=(label,control)=>{const e=node('label',label,'field');e.append(control);return e;};
+    const select=(options,value='')=>{const e=node('select');for(const [text,key]of options)e.append(new Option(text,key));e.value=value;return e;};
+    const list=values=>values?.length?values.join(', '):'Unknown';
+    const matches=(values,filter)=>!filter||(filter==='Unknown'?!values?.length:values?.includes(filter));
+    function picture(url){const fallback=()=>{const e=node('div',undefined,'art placeholder');e.append(icon('film'));return e;};if(!/^https:\/\//.test(url||''))return fallback();const e=node('img',undefined,'art');e.alt='';e.loading='lazy';e.decoding='async';e.referrerPolicy='no-referrer';e.src=url.replace('/t/p/original/','/t/p/w342/');e.onerror=()=>e.replaceWith(fallback());return e;}
+    function route(){const [path,query]=location.hash.split('?');const p=new URLSearchParams(query);return {wanted:path==='#/home'&&(p.get('jellycloud')==='catalog'||p.get('jellynet')==='cloud'),p};}
+    function mount(api){
+        const host=node('div');host.id='jellycloud-stock-catalog';Object.assign(host.style,{position:'fixed',inset:'64px 0 0',zIndex:'9',overflow:'auto'});
+        const shadow=host.attachShadow({mode:'open'}),css=node('link');css.rel='stylesheet';css.href=stylesheet;const main=node('main');main.setAttribute('aria-label','Cloud catalog');shadow.append(css,main);
+        const enhanced=document.querySelector('body.jn-enhanced .jn-root:not(.jn-standard):not(.jn-detail-chrome)');(enhanced||document.body).append(host);
+        const state={host,api,key:owner(api),active:null,signature:'',query:'',media:'',genre:'',provider:'',version:'',audioLanguage:'',subtitleLanguage:'',sort:'latest',page:0};
+        const alive=()=>view===state&&host.isConnected&&client()&&owner(client())===state.key;
+        function begin(){state.active?.abort();state.active=new AbortController();return state.active;}
+        async function request(path,query={},post=false,controller=state.active){const url=new URL(api.getUrl(path),location.href);if(url.origin!==location.origin)throw Error('Unexpected server origin.');for(const [k,v]of Object.entries(query))if(v!==''&&v!==undefined)url.searchParams.set(k,v);const headers={};api.setRequestHeaders(headers);const response=await fetch(url,{headers,signal:controller.signal,cache:'no-store',method:post?'POST':'GET'});if(!alive()||controller!==state.active)throw new DOMException('Cancelled','AbortError');if(!response.ok){let detail;try{detail=(await response.json()).detail;}catch{}throw Error(response.status===401?'Sign in to Jellyfin to continue.':response.status===403?'Your account does not have permission for this action.':detail||'This source is unavailable. Try another source or retry.');}return response.json();}
+        function status(text='',loading=false){const e=node('p',text,'status'+(loading?' loading':''));e.setAttribute('role','status');return e;}
+        function error(e,problem){if(problem.name==='AbortError'||!alive())return;e.textContent=problem.message;e.className='status error';}
+        function address(titleId,push=false){const p=new URLSearchParams();p.set('jellycloud','catalog');for(const k of ['query','media','genre','provider','version','audioLanguage','subtitleLanguage','sort'])if(state[k]&&!(k==='sort'&&state[k]==='latest'))p.set(k,state[k]);if(state.page)p.set('page',state.page);if(titleId)p.set('titleId',titleId);const hash='#/home?'+p;history[push?'pushState':'replaceState'](null,'',hash);state.signature=hash;}
+        function native(item){location.hash=(item.isFolder?'#/list?parentId=':'#/details?id=')+encodeURIComponent(item.id)+'&serverId='+encodeURIComponent(api.serverId());}
+        const back=(text,action)=>button(text,action,'back','back');
+        function goCatalog(){address(null,true);void catalog();host.scrollTop=0;}
+        function goTitle(item){address(item.id,true);void detail(item.id);host.scrollTop=0;}
+        const languageOptions=values=>[['Any language',''],...values.map(v=>[v,v]),['Unknown / not reported','Unknown']];
+        function sourceMatches(source){return matches(source.versions,state.version)&&matches(source.audioLanguages,state.audioLanguage)&&matches(source.subtitleLanguages,state.subtitleLanguage);}
+
+        async function catalog(){
+            begin();main.replaceChildren();const intro=node('div',undefined,'intro'),heading=node('div');heading.append(node('h1','Cloud catalog'),node('p','Movies and series from your enabled sources.'));const home=node('a','Back to Jellyfin','quiet');home.href='#/home';intro.append(heading,home);
+            const form=node('form',undefined,'search'),query=node('input');query.type='search';query.value=state.query;query.placeholder='Search movies and series';query.maxLength=100;query.setAttribute('aria-label','Search movies and series');const submit=button('Search',null,'primary');submit.type='submit';form.append(icon('search'),query,submit);
+            const nav=node('div',undefined,'navrow'),tabs=node('div',undefined,'tabs'),count=node('span','Loading catalog…','count'),tabButtons=[];
+            for(const [label,value]of [['All titles',''],['Movies','Movie'],['Series','Series']]){const tab=button(label,()=>{state.media=value;state.page=0;address();for(const [t,v]of tabButtons)t.setAttribute('aria-pressed',String(v===value));void fetchCatalog();},'tab');tab.setAttribute('aria-pressed',String(state.media===value));tabs.append(tab);tabButtons.push([tab,value]);}nav.append(tabs,count);
+            const filters=node('details',undefined,'filters');filters.open=matchMedia('(min-width:760px)').matches||!!(state.genre||state.provider||state.version||state.audioLanguage||state.subtitleLanguage);const controls=node('div',undefined,'filter-grid');filters.append(node('summary','Filters'),controls);
+            const genre=select([['All genres','']]),provider=select([['All providers','']]),version=select([['Any version',''],['Dubbed','Dubbed'],['Subbed','Subbed'],['Original / raw','Raw'],['Unknown / not reported','Unknown']],state.version),audio=select(languageOptions([])),subtitles=select(languageOptions([])),sort=select([['Latest releases','latest'],['Recently added','added'],['Title A–Z','name']],state.sort);
+            for(const [label,control,key]of [['Genre',genre,'genre'],['Provider',provider,'provider'],['Version',version,'version'],['Audio language',audio,'audioLanguage'],['Subtitle language',subtitles,'subtitleLanguage'],['Sort by',sort,'sort']]){controls.append(field(label,control));control.onchange=()=>{state[key]=control.value;state.page=0;address();void fetchCatalog();};}
+            filters.append(node('p','Version and language filters use information reported by sources. Unknown means it has not been reported or checked.','filter-note'));
+            const chips=node('div',undefined,'chips'),feedback=status(),grid=node('section',undefined,'grid'),pager=node('div',undefined,'pager');grid.setAttribute('aria-label','Catalog titles');main.append(intro,form,nav,filters,chips,feedback,grid,pager);
+            form.onsubmit=e=>{e.preventDefault();state.query=query.value.trim();state.page=0;address();void fetchCatalog();};
+            function fill(control,options,value){control.replaceChildren(...options.map(([text,key])=>new Option(text,key)));if(value&&!options.some(o=>o[1]===value))control.append(new Option(value,value));control.value=value;}
+            function reset(){for(const k of ['query','media','genre','provider','version','audioLanguage','subtitleLanguage'])state[k]='';state.sort='latest';state.page=0;address();void catalog();}
+            async function fetchCatalog(){const current=begin();grid.setAttribute('aria-busy','true');feedback.className='status loading';feedback.textContent='Loading catalog…';chips.replaceChildren();for(const [k,label]of [['query','Search'],['genre','Genre'],['provider','Provider'],['version','Version'],['audioLanguage','Audio'],['subtitleLanguage','Subtitles']])if(state[k])chips.append(button(label+': '+state[k],()=>{state[k]='';state.page=0;address();void catalog();},'chip','close'));if(chips.childElementCount)chips.append(button('Clear filters',reset,'quiet'));
+                if(!grid.childElementCount)for(let i=0;i<6;i++){const card=node('div',undefined,'skeleton');card.setAttribute('aria-hidden','true');card.append(node('div',undefined,'art'),node('div',undefined,'line'));grid.append(card);}
+                try{const data=await request('JellyCloud/CatalogIndex',{query:state.query,media:state.media,provider:state.provider,genre:state.genre,sort:state.sort,version:state.version,audioLanguage:state.audioLanguage,subtitleLanguage:state.subtitleLanguage,skip:state.page*48,limit:48},false,current);
+                    fill(genre,[['All genres',''],...(data.genres||[]).map(g=>[g,g])],state.genre);fill(provider,[['All providers',''],...data.providers.map(p=>[p.name,p.name])],state.provider);fill(audio,languageOptions(data.audioLanguages||[]),state.audioLanguage);fill(subtitles,languageOptions(data.subtitleLanguages||[]),state.subtitleLanguage);
+                    count.textContent=data.total.toLocaleString()+' titles';feedback.className='status';feedback.textContent='';grid.replaceChildren();pager.replaceChildren();
+                    for(const item of data.items){const card=button('',()=>goTitle(item),'card'),poster=node('div',undefined,'poster');poster.append(picture(item.poster),node('span',item.sources.length+' source'+(item.sources.length===1?'':'s'),'source-count'));card.append(poster,node('h3',item.name),node('p',[item.type,item.year].filter(Boolean).join(' · '),'meta'));if(item.versions?.length)card.append(node('p',item.versions.join(' · '),'meta'));grid.append(card);}
+                    if(!data.items.length){const empty=node('div',undefined,'empty');empty.append(node('h2','No matching titles'),node('p','Try fewer filters, choose Unknown for unreported languages, or search for another title.'),button('Clear filters',reset));grid.append(empty);}
+                    const previous=button('Previous',()=>{state.page--;address();void fetchCatalog();host.scrollTop=0;});previous.disabled=state.page===0;const next=button('Next',()=>{state.page++;address();void fetchCatalog();host.scrollTop=0;});next.disabled=(state.page+1)*48>=data.total;if(data.total>48)pager.append(previous,node('span','Page '+(state.page+1)+' of '+Math.ceil(data.total/48),'count'),next);
+                }catch(problem){error(feedback,problem);if(problem.name!=='AbortError'&&current===state.active){grid.replaceChildren();grid.append(button('Retry',fetchCatalog));}}finally{if(current===state.active)grid.setAttribute('aria-busy','false');}}
+            void fetchCatalog();
         }
-        function begin() { state.active?.abort(); state.active = new AbortController(); }
-        function button(text, action, cls) { const b = node('button', text, cls); b.type = 'button'; b.onclick = action; return b; }
-        function image(poster) { if (!/^https:\/\//.test(poster || '')) return node('div', undefined, 'art'); const img = node('img', undefined, 'art'); img.src = poster; img.alt = ''; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; return img; }
-        function field(label, control) { const l = node('label', label); l.append(control); return l; }
-        async function open(source, status, controls) {
-            begin(); const opening = state.active; controls.querySelectorAll('button').forEach(b => b.disabled = true); status.textContent = 'Opening ' + source.provider + '…';
-            try {
-                const item = await request('JellyCloud/CatalogIndex/Open/' + encodeURIComponent(source.id), {}, true);
-                if (!alive() || opening !== state.active || opening.signal.aborted) return;
-                location.hash = (item.isFolder ? '#/list?parentId=' : '#/details?id=') + encodeURIComponent(item.id) + '&serverId=' + encodeURIComponent(api.serverId());
-            } catch (error) { if (alive() && error.name !== 'AbortError') status.textContent = error.message; }
-            finally { controls.querySelectorAll('button').forEach(b => b.disabled = false); }
-        }
-        async function detail(item) {
-            begin(); const status = node('p', 'Loading available sources…', 'status'); status.setAttribute('role', 'status');
-            const back = button('Back to catalog', load); main.replaceChildren(back, status);
-            try {
-                const title = await request('JellyCloud/CatalogIndex/Title/' + encodeURIComponent(item.id)); if (!alive()) return;
-                const layout = node('section', undefined, 'detail'), info = node('div'), actions = node('div', undefined, 'actions');
-                info.append(node('h1', title.name), node('p', [title.type, title.year, ...(title.genres || [])].filter(Boolean).join(' · '), 'meta'));
-                if (title.overview) info.append(node('p', title.overview));
-                info.append(actions); layout.append(image(title.poster), info); main.insertBefore(layout, status);
-                for (const source of title.sources) actions.append(button(source.provider === source.package ? source.provider : source.provider + ' · ' + source.package, () => open(source, status, actions), 'primary'));
-                status.textContent = title.sources.length > 1 ? 'Choose a source to open in Jellyfin.' : '';
-                if (title.sources.length === 1) void open(title.sources[0], status, actions);
-            } catch (error) { if (alive() && error.name !== 'AbortError') status.textContent = error.message; }
-        }
-        async function load() {
-            begin(); main.replaceChildren(node('h1', 'Cloud catalog'));
-            const home = node('a', 'Back to Jellyfin'); home.href = '#/home'; main.append(home);
-            const form = node('form'), query = node('input'); query.type = 'search'; query.value = state.query; query.placeholder = 'Search movies and series'; query.maxLength = 100;
-            const select = (options, value) => { const control = node('select'); control.append(...options.map(([label, key]) => new Option(label, key))); control.value = value; return control; };
-            const media = select([['Movies and series',''],['Movies','Movie'],['Series','Series']], state.media);
-            const provider = select([['All providers','']], ''), genre = select([['All genres','']], '');
-            const sort = select([['Latest releases','latest'],['Recently added','added'],['Title A–Z','name']], state.sort);
-            const search = node('button', 'Search'); search.type = 'submit';
-            form.append(field('Search',query), field('Type',media), field('Genre',genre), field('Provider',provider), field('Sort',sort), search);
-            const status = node('p', 'Loading catalog…', 'status'); status.setAttribute('role','status');
-            const grid = node('div', undefined, 'grid'), pager = node('div', undefined, 'actions pager'); main.append(form,status,grid,pager);
-            const refresh = () => { state.query = query.value.trim(); state.media = media.value; state.provider = provider.value; state.genre = genre.value; state.sort = sort.value; state.page = 0; void load(); };
-            form.onsubmit = event => { event.preventDefault(); refresh(); }; for (const control of [media,provider,genre,sort]) control.onchange = refresh;
-            try {
-                const data = await request('JellyCloud/CatalogIndex', { query:state.query,media:state.media,provider:state.provider,genre:state.genre,sort:state.sort,skip:state.page*48,limit:48 });
-                if (!alive()) return;
-                provider.append(...data.providers.map(p => new Option(p.name,p.name))); provider.value = state.provider;
-                genre.append(...(data.genres || []).map(g => new Option(g,g))); genre.value = state.genre;
-                status.textContent = data.total + ' titles';
-                for (const item of data.items) {
-                    const card = button('', () => detail(item), 'card'); card.append(image(item.poster),node('h2',item.name),node('div',[item.type,item.year,item.sources.length+' source'+(item.sources.length===1?'':'s'),item.provider].filter(Boolean).join(' · '),'meta')); grid.append(card);
-                }
-                if (!data.items.length) grid.append(node('p','No titles match these filters. Try another search or provider.'));
-                if (state.page) pager.append(button('Previous',()=>{state.page--;void load();host.scrollTop=0;}));
-                if ((state.page+1)*48 < data.total) pager.append(button('Next',()=>{state.page++;void load();host.scrollTop=0;}));
-            } catch (error) { if (alive() && error.name !== 'AbortError') status.textContent = error.message; }
-        }
-        state.load = load;
-        return state;
+        async function download(item,feedback,control){control.disabled=true;feedback.className='status loading';feedback.textContent='Preparing MP4 download…';try{const data=await request('JellyCloud/Media/'+encodeURIComponent(item.id)+'/Download',{},true);const url=new URL(api.getUrl(data.url),location.href);if(url.origin!==location.origin)throw Error('Unexpected download origin.');const anchor=node('a');anchor.href=url;anchor.download='';shadow.append(anchor);anchor.click();anchor.remove();feedback.className='status';feedback.textContent='Download requested. Check your browser downloads for progress. If it fails, retry or choose another source.';}catch(problem){error(feedback,problem);}finally{control.disabled=false;}}
+        async function detail(id){const active=begin();main.replaceChildren(back('Back to catalog',goCatalog));const feedback=status('Loading title…',true);main.append(feedback);
+            try{let title=await request('JellyCloud/CatalogIndex/Title/'+encodeURIComponent(id),{},false,active);const layout=node('section',undefined,'detail'),info=node('div');info.append(node('h1',title.name),node('div',[title.type,title.year].filter(Boolean).join(' · '),'meta'));if(title.overview)info.append(node('p',new DOMParser().parseFromString(title.overview,'text/html').body.textContent,'overview'));const tags=node('div',undefined,'tags');for(const genre of (title.genres||[]).slice(0,6))tags.append(node('span',genre,'tag'));info.append(tags);
+                const section=node('section',undefined,'source-section'),head=node('div',undefined,'section-heading'),sources=node('div');head.append(node('h2','Available sources'),node('span',title.sources.length+' sources','count'));section.append(head,node('p','Choose where to watch. Versions and languages depend on the source.','muted'),sources);info.append(section);layout.append(picture(title.poster),info);feedback.replaceWith(layout);host.scrollTop=0;const check=status('Checking reported versions…',true);section.append(check);
+                function renderSources(){sources.replaceChildren();let visible=0;for(const source of title.sources){if(!sourceMatches(source))continue;visible++;const row=node('div',undefined,'source-row'),top=node('div',undefined,'source-main'),name=node('div'),actions=node('div',undefined,'source-actions'),message=status();name.append(node('div',source.provider,'source-name'),node('p','Version: '+list(source.versions),'source-meta'),node('p','Audio: '+list(source.audioLanguages)+' · Subtitles: '+list(source.subtitleLanguages),'source-meta'));
+                        const open=button(title.type==='Series'?'View episodes':'Watch',async()=>{begin();open.disabled=true;message.className='status loading';message.textContent='Loading '+source.provider+'…';try{const item=await request('JellyCloud/CatalogIndex/Open/'+source.id,{},true);if(item.isFolder)await episodes(item,title,source);else native(item);}catch(problem){error(message,problem);}finally{open.disabled=false;}},'primary','arrow');actions.append(open);
+                        if(title.type!=='Series'){const save=button('Download',async()=>{begin();save.disabled=true;message.className='status loading';message.textContent='Resolving video…';try{const item=await request('JellyCloud/CatalogIndex/Open/'+source.id,{},true);await download(item,message,save);}catch(problem){error(message,problem);save.disabled=false;}},'secondary','download');actions.append(save);}top.append(name,actions);row.append(top,message);sources.append(row);}
+                    if(!visible)sources.append(node('p','No sources match the selected version and language filters.','status'),button('Show all sources',()=>{state.version=state.audioLanguage=state.subtitleLanguage='';address(title.id);renderSources();}));}
+                renderSources();try{title=await request('JellyCloud/CatalogIndex/Title/'+encodeURIComponent(id)+'/Availability',{},true,active);check.textContent='';check.className='status';renderSources();}catch(problem){if(problem.name!=='AbortError'){check.textContent='Some sources have not reported version information yet.';check.className='status';}}
+            }catch(problem){error(feedback,problem);}}
+        async function episodes(item,title,source){const active=begin();main.replaceChildren(back('Back to sources',()=>void detail(title.id)));const head=node('div',undefined,'episodes-head'),info=node('div');info.append(node('h1',title.name),node('p',source.provider,'muted'));head.append(picture(title.poster),info);main.append(head);const feedback=status('Loading episodes…',true);main.append(feedback);
+            try{const data=await request('JellyCloud/Media/'+item.id+'/Episodes',{},false,active);const filters=node('div',undefined,'episode-filters'),version=select([['Any version',''],['Dubbed','Dubbed'],['Subbed','Subbed'],['Original / raw','Raw'],['Unknown / not reported','Unknown']],state.version),audio=select(languageOptions([...new Set(data.items.flatMap(e=>e.audioLanguages))].sort()),state.audioLanguage),subtitles=select(languageOptions([...new Set(data.items.flatMap(e=>e.subtitleLanguages))].sort()),state.subtitleLanguage);filters.append(field('Version',version),field('Audio language',audio),field('Subtitle language',subtitles));feedback.before(filters,node('p','Some sources report languages only when a stream is checked. Check an episode to reveal its available tracks.','filter-note'));const container=node('div');main.append(container);feedback.className='status';
+                function draw(){container.replaceChildren();const visible=data.items.filter(e=>e.isFolder||(matches(e.version==='Unknown'?[]:[e.version],version.value)&&matches(e.audioLanguages,audio.value)&&matches(e.subtitleLanguages,subtitles.value)));feedback.textContent=visible.length+' of '+data.items.length+' '+(data.items.some(e=>e.isFolder)?'seasons':'episode versions');for(const episode of visible){const row=node('div',undefined,'episode-row'),top=node('div',undefined,'episode-main'),name=node('div'),actions=node('div',undefined,'episode-actions'),message=status();name.append(node('div',episode.name,'episode-name'),node('p',episode.isFolder?'Season / episode group':episode.version+' · Audio: '+list(episode.audioLanguages)+' · Subtitles: '+list(episode.subtitleLanguages),'episode-meta'));actions.append(button(episode.isFolder?'View episodes':'Open episode',()=>episode.isFolder?void episodes(episode,title,source):native(episode),'primary','arrow'));
+                        if(!episode.isFolder){const save=button('Download',()=>void download(episode,message,save),'secondary','download');save.disabled=!data.canDownload;if(!data.canDownload)save.title='Downloads are disabled for your Jellyfin account.';actions.append(save);const inspect=button('Check languages',async()=>{inspect.disabled=true;message.className='status loading';message.textContent='Checking available tracks…';try{const result=await request('JellyCloud/Media/'+episode.id+'/Inspect',{},true);episode.audioLanguages=result.audioLanguages;episode.subtitleLanguages=result.subtitleLanguages;for(const [control,values]of [[audio,result.audioLanguages],[subtitles,result.subtitleLanguages]])for(const language of values)if(![...control.options].some(o=>o.value===language))control.add(new Option(language,language),control.options.length-1);draw();}catch(problem){error(message,problem);inspect.disabled=false;}},'quiet');actions.append(inspect);}top.append(name,actions);row.append(top,message);container.append(row);}
+                    if(!visible.length){const empty=node('div',undefined,'empty');empty.append(node('h2','No episodes match these filters'),node('p','Choose Any version or Unknown for languages the source has not reported.'),button('Clear episode filters',()=>{version.value=audio.value=subtitles.value='';draw();}));container.append(empty);}}
+                for(const control of [version,audio,subtitles])control.onchange=draw;draw();
+            }catch(problem){error(feedback,problem);main.append(button('Try again',()=>void episodes(item,title,source)));}}
+        state.route=()=>{const {p}=route();for(const k of ['query','media','genre','provider','version','audioLanguage','subtitleLanguage'])state[k]=p.get(k)||'';state.sort=p.get('sort')||'latest';state.page=Math.max(0,parseInt(p.get('page'),10)||0);state.signature=location.hash;const id=p.get('titleId');if(id)void detail(id);else void catalog();};return state;
     }
-    function sync() {
-        const [path, params] = location.hash.split('?');
-        const wanted = path === '#/home' && new URLSearchParams(params).get('jellycloud') === 'catalog';
-        const api = client();
-        if (view && (!wanted || !api || owner(api) !== view.key)) { view.active?.abort(); view.host.remove(); view = null; }
-        if (!wanted || !api) return;
-        if (document.body.classList.contains('jn-enhanced')) { location.hash = '#/home?jellynet=cloud'; return; }
-        if (!view) { view = mount(api); void view.load(); }
-        const header = [...document.querySelectorAll('.skinHeader:not(.osdHeader),header.MuiAppBar-root')].find(n => n.getBoundingClientRect().height > 0 && n.getBoundingClientRect().width > 0);
-        view.host.style.top = (header ? Math.max(0,header.getBoundingClientRect().bottom) : 64) + 'px';
-    }
-    addEventListener('hashchange',sync); addEventListener('popstate',sync); addEventListener('resize',sync);
-    setInterval(()=>{if(!document.hidden)sync();},1000); sync();
+    function sync(){const wanted=route().wanted,api=client();if(view&&(!wanted||!api||owner(api)!==view.key||!view.host.isConnected)){view.active?.abort();view.host.remove();view=null;}if(!wanted||!api)return;if(!view){view=mount(api);view.route();}else if(view.signature!==location.hash)view.route();const enhanced=document.querySelector('body.jn-enhanced .jn-root:not(.jn-standard):not(.jn-detail-chrome)');if(enhanced&&view.host.parentElement!==enhanced)enhanced.append(view.host);const header=[...(enhanced?enhanced.querySelectorAll('.jn-bar'):document.querySelectorAll('.skinHeader:not(.osdHeader),header.MuiAppBar-root'))].find(e=>e.getBoundingClientRect().height>0&&e.getBoundingClientRect().width>0);view.host.style.top=(header?Math.max(0,header.getBoundingClientRect().bottom):64)+'px';}
+    addEventListener('hashchange',sync);addEventListener('popstate',sync);addEventListener('resize',sync);setInterval(()=>{if(!document.hidden)sync();},1000);sync();
 })();
+

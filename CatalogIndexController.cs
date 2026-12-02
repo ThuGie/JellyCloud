@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Enums;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace JellyCloud;
 
@@ -18,6 +19,31 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
 {
 
     private static readonly SemaphoreSlim OpenLock = new(1);
+    private static readonly MemoryCache Views = new(new MemoryCacheOptions { SizeLimit = 8 });
+    private sealed record CatalogView(IGrouping<string, IndexedTitle>[] Names, IGrouping<string, IndexedTitle>[] Latest,
+        IGrouping<string, IndexedTitle>[] Added, string[] Genres, string[] Audio, string[] Subtitles,
+        Dictionary<string, IGrouping<string, IndexedTitle>> Titles, Dictionary<string, string[]> SearchNames, int Enriched);
+
+    private CatalogView View(Configuration config, string? provider = null)
+    {
+        var key = (index.Snapshot, index.Revision, config.CloudstreamExtensions, provider ?? "");
+        if (Views.TryGetValue<CatalogView>(key, out var cached)) return cached!;
+        var entries = index.Filter(config, null, provider).ToArray();
+        var groups = Groups(entries).ToArray();
+        var names = groups.OrderBy(group => group.First().Title.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+        var titles = new Dictionary<string, IGrouping<string, IndexedTitle>>();
+        foreach (var group in groups) { titles[group.Key] = group; foreach (var entry in group) titles[entry.Id] = group; }
+        var result = new CatalogView(names,
+            groups.OrderByDescending(group => group.Select(CatalogIdentity.Year).Max() ?? 0).ThenBy(group => group.First().Title.Name).ToArray(),
+            groups.OrderByDescending(group => group.Min(entry => entry.Seen)).ToArray(),
+            entries.SelectMany(entry => entry.Title.Genres ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToArray(),
+            entries.SelectMany(entry => entry.Title.AudioLanguages ?? []).Distinct().Order().ToArray(),
+            entries.SelectMany(entry => entry.Title.SubtitleLanguages ?? []).Distinct().Order().ToArray(), titles,
+            groups.ToDictionary(group => group.Key, group => group.Select(entry => CatalogIndex.Normalize(entry.Title.Name)).Distinct().ToArray()),
+            entries.Count(entry => entry.Title.MetadataChecked is not null));
+        Views.Set(key, result, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(2) });
+        return result;
+    }
 
     [HttpPost("Open/{id}")]
     public async Task<IActionResult> Open(string id, CancellationToken ct)
@@ -153,15 +179,34 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
             overview = sources.Select(item => item.Title.Overview).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)),
             genres = sources.SelectMany(item => item.Title.Genres ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToArray(),
             provider = string.Join(", ", sources.Select(item => item.Title.Provider).Distinct()),
-            sources = sources.Select(item => new { id = item.Id, provider = item.Title.Provider, package = item.Title.Package }) };
+            versions = sources.SelectMany(item => item.Title.Versions ?? []).Distinct().ToArray(),
+            audioLanguages = sources.SelectMany(item => item.Title.AudioLanguages ?? []).Distinct().Order().ToArray(),
+            subtitleLanguages = sources.SelectMany(item => item.Title.SubtitleLanguages ?? []).Distinct().Order().ToArray(),
+            sources = sources.Select(item => new { id = item.Id, provider = item.Title.Provider, package = item.Title.Package,
+                versions = item.Title.Versions ?? [], audioLanguages = item.Title.AudioLanguages ?? [], subtitleLanguages = item.Title.SubtitleLanguages ?? [] }) };
     }
 
     [HttpGet("Title/{id}")]
     public IActionResult Title(string id)
     {
         if (Plugin.Current?.Configuration is not { } config) return NotFound();
-        var group = Groups(index.Filter(config, null, null)).FirstOrDefault(group => group.Key == id || group.Any(item => item.Id == id));
+        var group = View(config).Titles.GetValueOrDefault(id);
         return group is null ? NotFound() : Ok(Describe(group));
+    }
+
+    [HttpPost("Title/{id}/Availability")]
+    public async Task<IActionResult> Availability(string id, CancellationToken ct)
+    {
+        if (Plugin.Current?.Configuration is not { } config) return NotFound();
+        var group = View(config).Titles.GetValueOrDefault(id);
+        if (group is null) return NotFound();
+        var updated = new System.Collections.Concurrent.ConcurrentBag<CloudstreamTitle>();
+        await Parallel.ForEachAsync(group.Take(12), new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = ct }, async (entry, token) => {
+            try { updated.Add(await cloudstream.ClassifyAsync(config, entry.Title, token)); }
+            catch (Exception error) when (CloudstreamProvider.IsExpected(error, token)) { }
+        });
+        await index.RememberAsync(updated, ct);
+        return Title(id);
     }
 
     [HttpGet("Search")]
@@ -175,25 +220,25 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
     }
 
     [HttpGet]
-    public IActionResult Browse([FromQuery] string? query, [FromQuery] string? provider, [FromQuery] string? media, [FromQuery] int skip = 0, [FromQuery] int limit = 48, [FromQuery] string? genre = null, [FromQuery] string? sort = null)
+    public IActionResult Browse([FromQuery] string? query, [FromQuery] string? provider, [FromQuery] string? media, [FromQuery] int skip = 0, [FromQuery] int limit = 48, [FromQuery] string? genre = null, [FromQuery] string? sort = null, [FromQuery] string? version = null, [FromQuery] string? audioLanguage = null, [FromQuery] string? subtitleLanguage = null)
     {
         if (Plugin.Current?.Configuration is not { } config) return NotFound();
         if (query?.Length > 100 || provider?.Length > 100) return BadRequest();
-        var selected = Groups(index.Filter(config, query, provider))
+        var view = View(config, provider);
+        var normalized = string.IsNullOrWhiteSpace(query) ? null : CatalogIndex.Normalize(query);
+        var selected = (sort switch { "latest" => view.Latest, "added" => view.Added, _ => view.Names }).AsEnumerable()
+            .Where(group => normalized is null || view.SearchNames[group.Key].Any(name => name.Contains(normalized, StringComparison.Ordinal)))
             .Where(group => string.IsNullOrEmpty(media) || (group.Any(item => item.Title.IsSeries) ? "Series" : "Movie") == media)
-            .Where(group => string.IsNullOrWhiteSpace(genre) || group.Any(item => (item.Title.Genres ?? []).Contains(genre, StringComparer.OrdinalIgnoreCase)));
-        var ordered = sort switch {
-            "latest" => selected.OrderByDescending(group => group.Select(CatalogIdentity.Year).Max() ?? 0).ThenBy(group => group.First().Title.Name),
-            "added" => selected.OrderByDescending(group => group.Min(item => item.Seen)),
-            _ => selected.OrderBy(group => group.First().Title.Name, StringComparer.OrdinalIgnoreCase)
-        };
-        var all = ordered.ToArray();
+            .Where(group => string.IsNullOrWhiteSpace(genre) || group.Any(item => (item.Title.Genres ?? []).Contains(genre, StringComparer.OrdinalIgnoreCase)))
+            .Where(group => group.Any(item => CatalogLanguages.Matches(item.Title.Versions, version)
+                && CatalogLanguages.Matches(item.Title.AudioLanguages, audioLanguage) && CatalogLanguages.Matches(item.Title.SubtitleLanguages, subtitleLanguage)));
+        var all = selected.ToArray();
         var enabled = CloudstreamProvider.Enabled(config);
         return Ok(new
         {
             total = all.Length, updated = index.Snapshot.Updated, refreshing = index.Refreshing,
-            genres = index.Filter(config, null, provider).SelectMany(item => item.Title.Genres ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToArray(),
-            metadata = new { enriched = index.Filter(config, null, provider).Count(item => item.Title.MetadataChecked is not null), enabled = config.EnableCatalogMetadata },
+            genres = view.Genres, audioLanguages = view.Audio, subtitleLanguages = view.Subtitles,
+            metadata = new { enriched = view.Enriched, enabled = config.EnableCatalogMetadata },
             providers = enabled.Select(package => index.Snapshot.Providers.FirstOrDefault(state => state.Package == package)
                 ?? new IndexedProvider(package, 0, 0, "Queued for indexing", DateTimeOffset.MinValue)).Select(item => new
             {
