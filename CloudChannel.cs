@@ -18,7 +18,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
 {
     public string Name => "JellyCloud";
     public string Description => "Browse Cloudstream providers available in Jellyfin.";
-    public string DataVersion => "10";
+    public string DataVersion => "11";
     public string HomePageUrl => "https://github.com/phisher98/cloudstream-extensions-phisher";
     public ChannelParentalRating ParentalRating => ChannelParentalRating.Adult;
 

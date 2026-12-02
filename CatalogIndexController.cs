@@ -54,6 +54,13 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
         var available = await channels.GetChannelsInternalAsync(new ChannelQuery { UserId = userId });
         var channel = available.Items.FirstOrDefault(item => item.Name == "JellyCloud");
         if (channel is null) return Forbid();
+        if (enriched.IsSeries) {
+            try {
+                await cloudstream.EpisodesAsync(config, new(entry.Title.Package, entry.Title.Provider, entry.Title.Url), ct);
+            } catch (Exception error) when (CloudstreamProvider.IsExpected(error, ct)) {
+                return Problem("This source could not load its episodes. Choose another source or retry later.", statusCode: 502);
+            }
+        }
         if (!enriched.IsSeries && config.FallbackToLibrary && enriched.Ids is not null) {
             var tmdb = enriched.Ids.FirstOrDefault(id => id.Key.Equals("tmdb", StringComparison.OrdinalIgnoreCase)).Value;
             if (!string.IsNullOrWhiteSpace(tmdb)) {
@@ -83,11 +90,24 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
                     ChannelId = channel.Id, ParentId = channel.Id };
                 library.CreateItem(folder, channel);
             }
-            var result = await channels.GetChannelItemsInternal(new InternalItemsQuery(users.GetUserById(userId)) {
+            var result = await channels.GetChannelItemsInternal(new InternalItemsQuery(user) {
                 ParentId = folderId, ChannelIds = [channel.Id], Limit = 1, EnableTotalRecordCount = false
             }, new Progress<double>(), ct);
             var selected = result.Items.FirstOrDefault();
-            if (selected is null) return NotFound();
+            if (selected is null) return Problem("This source could not open the title. Choose another source or retry later.", statusCode: 502);
+            if (selected.IsFolder) {
+                // Populate the native episode/season list before navigating to it.
+                // Otherwise Jellyfin can show an empty database listing on the
+                // first visit even though the provider has episodes.
+                try {
+                    var children = await channels.GetChannelItemsInternal(new InternalItemsQuery(user) {
+                        ParentId = selected.Id, ChannelIds = [channel.Id], Limit = 50, EnableTotalRecordCount = true
+                    }, new Progress<double>(), ct);
+                    if (children.Items.Count == 0) return Problem("This source returned no available episodes. Choose another source or retry later.", statusCode: 502);
+                } catch (Exception error) when (CloudstreamProvider.IsExpected(error, ct)) {
+                    return Problem("This source could not load its episodes. Choose another source or retry later.", statusCode: 502);
+                }
+            }
             var metadata = index.Filter(config, null, null).FirstOrDefault(item => item.Id == entry.Id)?.Title ?? entry.Title;
             selected.Name = CatalogIdentity.CleanName(metadata.Name);
             selected.Overview = string.IsNullOrWhiteSpace(metadata.Overview) ? selected.Overview : metadata.Overview;

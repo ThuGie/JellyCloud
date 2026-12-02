@@ -152,10 +152,17 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine, Micros
     {
         var (host, extension) = await GetExtensionAsync(config, reference.Package, ct);
         var result = await LoadTitleAsync(host, extension, reference, ct);
-        return CloudstreamJson.Items(result, "episodes").Select(item => new CloudstreamEpisode(
+        var episodes = CloudstreamJson.Items(result, "episodes").Select(item => new CloudstreamEpisode(
             CloudstreamJson.Text(item, "data") ?? "", CloudstreamJson.Text(item, "name"),
             CloudstreamJson.Number(item, "season"), CloudstreamJson.Number(item, "episode"),
             CloudstreamJson.Text(item, "dub"), CloudstreamJson.Text(item, "posterUrl") ?? CloudstreamJson.Text(result, "posterUrl"), CloudstreamJson.Text(item, "description"))).Where(item => item.Data.Length is > 0 and <= 12000).Take(1000).ToArray();
+        if (episodes.Length == 0) {
+            // A failed/partial upstream load must not become a successful empty
+            // Jellyfin folder. Allow the next attempt to fetch fresh details.
+            Cache.Remove(("title", extension.Path, reference.Provider, reference.Value));
+            throw new InvalidDataException("This source returned no episodes. Try another source or retry later.");
+        }
+        return episodes;
     }
 
     internal async Task<MediaSourceInfo[]> StreamsAsync(Configuration config, CloudstreamReference reference, bool episode, CancellationToken ct)
