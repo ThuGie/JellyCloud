@@ -130,10 +130,12 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine, Micros
 
     internal async Task<CloudstreamTitle> ClassifyAsync(Configuration config, CloudstreamTitle title, CancellationToken ct)
     {
-        if (title.MetadataChecked > DateTimeOffset.UtcNow.AddDays(-7) && title.Versions is not null) return title;
+        if (title.MetadataChecked > DateTimeOffset.UtcNow.AddDays(-7) && title.Versions is not null && title.ClassificationVersion >= 1) return title;
         var (host, extension) = await GetExtensionAsync(config, title.Package, ct);
         var detail = await LoadTitleAsync(host, extension, new(title.Package, title.Provider, title.Url), ct);
-        var type = CloudstreamJson.Items(detail, "episodes").Any() ? "TvSeries" : CloudstreamJson.Text(detail, "type");
+        var declared = CloudstreamJson.Text(detail, "type");
+        var hasEpisodes = CloudstreamJson.Items(detail, "episodes").Any();
+        var type = CatalogTypes.Resolve(declared, hasEpisodes, CloudstreamJson.Text(detail, "dataUrl") is not null);
         var ids = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         var sync = CloudstreamJson.Property(detail, "syncIds");
         if (sync.ValueKind == JsonValueKind.Object) foreach (var id in sync.EnumerateObject())
@@ -144,7 +146,10 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine, Micros
             Poster = CatalogIdentity.Image(CloudstreamJson.Text(detail, "posterUrl")) ?? title.Poster,
             Genres = CatalogIdentity.Genres(CloudstreamJson.Property(detail, "tags")),
             Overview = CloudstreamJson.Text(detail, "plot") ?? title.Overview,
-            Ids = ids.Count > 0 ? ids : title.Ids, MetadataChecked = DateTimeOffset.UtcNow,
+            Ids = ids.Count > 0 ? ids : CatalogTypes.Kind(type) == CatalogTypes.Kind(title.Type) ? title.Ids : null,
+            JellyfinChecked = CatalogTypes.Kind(type) == CatalogTypes.Kind(title.Type) ? title.JellyfinChecked : null,
+            MetadataChecked = DateTimeOffset.UtcNow,
+            ClassificationVersion = 1, ReportedType = declared, HasMovieVersions = CatalogTypes.Kind(type) == "Movie" && hasEpisodes,
             Versions = CloudstreamJson.Items(detail, "episodes").Select(item => CloudstreamJson.Text(item, "dub"))
                 .OfType<string>().Where(value => value is "Dubbed" or "Subbed" or "Raw").Distinct().ToArray()
         };
@@ -171,6 +176,11 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine, Micros
     {
         var (host, extension) = await GetExtensionAsync(config, reference.Package, ct);
         var data = episode ? reference.Value : CloudstreamJson.Text(await LoadTitleAsync(host, extension, reference, ct), "dataUrl");
+        if (!episode && string.IsNullOrWhiteSpace(data)) {
+            var detail = await LoadTitleAsync(host, extension, reference, ct);
+            if (CatalogTypes.Kind(CloudstreamJson.Text(detail, "type")) == "Movie")
+                data = CloudstreamJson.Items(detail, "episodes").Select(item => CloudstreamJson.Text(item, "data")).FirstOrDefault(value => value is not null);
+        }
         if (string.IsNullOrWhiteSpace(data)) {
             logger.LogWarning("JellyCloud {Provider} supplied no playback data for this title.", reference.Provider);
             return [];
@@ -226,6 +236,7 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine, Micros
                 Id = CloudChannel.MediaSourceId($"{reference.Package}|{reference.Provider}|{reference.Value}|{results.Count}"),
                 Name = CloudstreamJson.Text(link, "name") ?? reference.Provider,
                 Path = url.AbsoluteUri, Protocol = MediaProtocol.Http, IsRemote = true, Container = container,
+                IsInfiniteStream = !episode && CatalogTypes.Kind(CloudstreamJson.Text(await LoadTitleAsync(host, extension, reference, ct), "type")) == "Live",
                 SupportsDirectPlay = false, SupportsDirectStream = true, SupportsTranscoding = true,
                 RequiredHttpHeaders = headers, MediaStreams = subtitles
             });
@@ -328,7 +339,7 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine, Micros
 }
 
 internal sealed record CloudstreamSearch(CloudstreamTitle[] Titles, int Enabled, int Succeeded, long Milliseconds, object Engine);
-internal sealed record CloudstreamTitle(string Name, string Url, string Type, int? Year, string? Poster, string Package, string Provider, string[]? Genres = null, string? Overview = null, Dictionary<string,string>? Ids = null, DateTimeOffset? MetadataChecked = null, DateTimeOffset? JellyfinChecked = null, string[]? Versions = null, string[]? AudioLanguages = null, string[]? SubtitleLanguages = null)
+internal sealed record CloudstreamTitle(string Name, string Url, string Type, int? Year, string? Poster, string Package, string Provider, string[]? Genres = null, string? Overview = null, Dictionary<string,string>? Ids = null, DateTimeOffset? MetadataChecked = null, DateTimeOffset? JellyfinChecked = null, string[]? Versions = null, string[]? AudioLanguages = null, string[]? SubtitleLanguages = null, int ClassificationVersion = 0, string? ReportedType = null, bool HasMovieVersions = false)
 {
     public bool IsSeries {
         get {

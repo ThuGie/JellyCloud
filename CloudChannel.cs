@@ -18,7 +18,7 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
 {
     public string Name => "JellyCloud";
     public string Description => "Browse Cloudstream providers available in Jellyfin.";
-    public string DataVersion => "11";
+    public string DataVersion => "12";
     public string HomePageUrl => "https://github.com/phisher98/cloudstream-extensions-phisher";
     public ChannelParentalRating ParentalRating => ChannelParentalRating.Adult;
 
@@ -99,8 +99,9 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
         }
         else if (CloudstreamReference.TryDecode(query.FolderId, "cs-show:", out var cloudShow))
         {
+            var movie = catalogIndex.Filter(config, null, null).Any(entry => entry.Title.Package == cloudShow.Package && entry.Title.Provider == cloudShow.Provider && entry.Title.Url == cloudShow.Value && entry.Title.HasMovieVersions);
             var episodes = await EpisodesWithArtworkAsync(config, cloudShow, cancellationToken);
-            if (episodes.Length <= 50) items = episodes.Select(episode => CloudEpisode(cloudShow, episode));
+            if (episodes.Length <= 50) items = episodes.Select(episode => CloudEpisode(cloudShow, episode, movie));
             else items = episodes.GroupBy(episode => (Season: episode.Season ?? 1, episode.Dub))
                 .OrderBy(group => group.Key.Season).ThenBy(group => group.Key.Dub)
                 .SelectMany(group => group.Chunk(50).Select((chunk, page) => {
@@ -116,9 +117,10 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
         {
             var selection = JsonSerializer.Deserialize<EpisodeSelection>(season.Value) ?? throw new InvalidDataException("Invalid episode folder.");
             var show = new CloudstreamReference(season.Package, season.Provider, selection.Url);
+            var movie = catalogIndex.Filter(config, null, null).Any(entry => entry.Title.Package == show.Package && entry.Title.Provider == show.Provider && entry.Title.Url == show.Value && entry.Title.HasMovieVersions);
             items = (await EpisodesWithArtworkAsync(config, show, cancellationToken))
                 .Where(episode => (episode.Season ?? 1) == selection.Season && episode.Dub == selection.Dub)
-                .Skip(Math.Max(0, selection.Offset)).Take(50).Select(episode => CloudEpisode(show, episode));
+                .Skip(Math.Max(0, selection.Offset)).Take(50).Select(episode => CloudEpisode(show, episode, movie));
         }
         else if (query.FolderId == "stremio")
         {
@@ -328,20 +330,20 @@ public sealed class CloudChannel(ILogger<CloudChannel> logger, IMediaEncoder enc
     }
 
     private sealed record EpisodeSelection(string Url, int Season, string? Dub, int Offset);
-    private static ChannelItemInfo CloudEpisode(CloudstreamReference show, CloudstreamEpisode episode) => new()
+    private static ChannelItemInfo CloudEpisode(CloudstreamReference show, CloudstreamEpisode episode, bool movie = false) => new()
     {
         Id = new CloudstreamReference(show.Package, show.Provider, episode.Data).Encode("cs-episode:"),
         Name = (episode.Name ?? (episode.Number is { } number ? $"Episode {number}" : "Episode"))
             + (episode.Dub is { Length: > 0 } dub ? $" · {dub}" : ""),
-        Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video, ContentType = ChannelMediaContentType.Episode,
+        Type = ChannelItemType.Media, MediaType = ChannelMediaType.Video, ContentType = movie ? ChannelMediaContentType.Movie : ChannelMediaContentType.Episode,
         ImageUrl = CatalogIdentity.Image(episode.Poster), Overview = episode.Overview,
-        IndexNumber = episode.Number, ParentIndexNumber = episode.Season
+        IndexNumber = movie ? null : episode.Number, ParentIndexNumber = movie ? null : episode.Season
     };
 
     private static ChannelItemInfo CloudstreamItem(CloudstreamTitle title)
     {
         var reference = new CloudstreamReference(title.Package, title.Provider, title.Url);
-        var item = title.IsSeries
+        var item = title.IsSeries || title.HasMovieVersions
             ? Folder(reference.Encode("cs-show:"), title.Name)
             : new ChannelItemInfo
             {

@@ -66,7 +66,8 @@ public sealed class CatalogIndex : BackgroundService
                 merged = title with { Name = previous.Title.Name, Type = previous.Title.Type, Year = title.Year ?? previous.Title.Year,
                     Genres = (title.Genres ?? []).Concat(previous.Title.Genres ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
                     Overview = previous.Title.Overview, Ids = previous.Title.Ids, MetadataChecked = previous.Title.MetadataChecked, JellyfinChecked = previous.Title.JellyfinChecked,
-                    Versions = previous.Title.Versions, AudioLanguages = previous.Title.AudioLanguages, SubtitleLanguages = previous.Title.SubtitleLanguages };
+                    Versions = previous.Title.Versions, AudioLanguages = previous.Title.AudioLanguages, SubtitleLanguages = previous.Title.SubtitleLanguages,
+                    ClassificationVersion = previous.Title.ClassificationVersion, ReportedType = previous.Title.ReportedType, HasMovieVersions = previous.Title.HasMovieVersions };
             if (previous is not null) merged = merged with {
                 Versions = merged.Versions ?? previous.Title.Versions,
                 AudioLanguages = merged.AudioLanguages ?? previous.Title.AudioLanguages,

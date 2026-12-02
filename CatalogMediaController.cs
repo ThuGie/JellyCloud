@@ -104,6 +104,7 @@ public sealed class CatalogMediaController(ILibraryManager library, IUserManager
         if (Item(id) is not { IsFolder: false } item || Account() is not { } user) return NotFound();
         try {
             var source = item.IsFileProtocol && System.IO.File.Exists(item.Path) ? null : await Source(item, ct);
+            if (source?.IsInfiniteStream == true) return Problem("Live streams cannot be downloaded as a complete file.", statusCode: 400);
             if (source?.Container == "dash") return Problem("This source uses a format that cannot be downloaded here. Choose another source.", statusCode: 502);
             foreach (var old in Tickets.Where(pair => pair.Value.Expires < DateTimeOffset.UtcNow).ToArray()) Tickets.TryRemove(old.Key, out _);
             if (Tickets.Count >= 64) return StatusCode(429);

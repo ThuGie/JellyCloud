@@ -21,6 +21,8 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
+      - name: Check media classification
+        run: dotnet run --project tests/CatalogTypesChecks/CatalogTypesChecks.csproj --configuration Release
       - name: Build plugin and publish manifest
         env:
           GH_TOKEN: ${{ github.token }}

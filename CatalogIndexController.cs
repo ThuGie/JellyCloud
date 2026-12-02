@@ -80,7 +80,7 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
         var available = await channels.GetChannelsInternalAsync(new ChannelQuery { UserId = userId });
         var channel = available.Items.FirstOrDefault(item => item.Name == "JellyCloud");
         if (channel is null) return Forbid();
-        if (enriched.IsSeries) {
+        if (enriched.IsSeries || enriched.HasMovieVersions) {
             try {
                 await cloudstream.EpisodesAsync(config, new(entry.Title.Package, entry.Title.Provider, entry.Title.Url), ct);
             } catch (Exception error) when (CloudstreamProvider.IsExpected(error, ct)) {
@@ -98,10 +98,10 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
                 if (local is not null) {
                     try {
                         var streams = await cloudstream.StreamsAsync(config, new(entry.Title.Package, entry.Title.Provider, entry.Title.Url), false, ct);
-                        if (streams.Length == 0) return Ok(new { id = local.Id.ToString("N"), isFolder = false,
+                        if (streams.Length == 0) return Ok(new { id = local.Id.ToString("N"), isFolder = false, type = "Movie", hasMovieVersions = false,
                             notice = "This provider returned no HTTP video. Opening your matching Jellyfin library copy." });
                     } catch (Exception error) when (CloudstreamProvider.IsExpected(error, ct)) {
-                        return Ok(new { id = local.Id.ToString("N"), isFolder = false,
+                        return Ok(new { id = local.Id.ToString("N"), isFolder = false, type = "Movie", hasMovieVersions = false,
                             notice = "This provider is unavailable. Opening your matching Jellyfin library copy." });
                     }
                 }
@@ -151,7 +151,7 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
                 selected.SetImagePath(MediaBrowser.Model.Entities.ImageType.Primary, poster);
             selected.OnMetadataChanged();
             await selected.UpdateToRepositoryAsync(MediaBrowser.Controller.Library.ItemUpdateType.None, ct);
-            return Ok(new { id = selected.Id.ToString("N"), isFolder = selected.IsFolder });
+            return Ok(new { id = selected.Id.ToString("N"), isFolder = selected.IsFolder, type = CatalogTypes.Kind(metadata), hasMovieVersions = metadata.HasMovieVersions });
         } finally { OpenLock.Release(); }
     }
 
@@ -174,7 +174,7 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
     {
         var first = group.First();
         var sources = group.DistinctBy(item => item.Title.Package + "\n" + item.Title.Provider + "\n" + item.Title.Url).ToArray();
-        return new { id = first.Id, name = CatalogIdentity.CleanName(first.Title.Name), type = group.Any(item => item.Title.IsSeries) ? "Series" : "Movie", year = group.Select(CatalogIdentity.Year).FirstOrDefault(year => year.HasValue),
+        return new { id = first.Id, name = CatalogIdentity.CleanName(first.Title.Name), type = CatalogTypes.Group(group), year = group.Select(CatalogIdentity.Year).FirstOrDefault(year => year.HasValue),
             poster = CatalogIdentity.Image(sources.Select(item => item.Title.Poster).FirstOrDefault(poster => !string.IsNullOrEmpty(poster))),
             overview = sources.Select(item => item.Title.Overview).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)),
             genres = sources.SelectMany(item => item.Title.Genres ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToArray(),
@@ -183,6 +183,7 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
             audioLanguages = sources.SelectMany(item => item.Title.AudioLanguages ?? []).Distinct().Order().ToArray(),
             subtitleLanguages = sources.SelectMany(item => item.Title.SubtitleLanguages ?? []).Distinct().Order().ToArray(),
             sources = sources.Select(item => new { id = item.Id, provider = item.Title.Provider, package = item.Title.Package,
+                type = CatalogTypes.Kind(item.Title), reportedType = item.Title.ReportedType, verified = item.Title.ClassificationVersion > 0, hasMovieVersions = item.Title.HasMovieVersions,
                 versions = item.Title.Versions ?? [], audioLanguages = item.Title.AudioLanguages ?? [], subtitleLanguages = item.Title.SubtitleLanguages ?? [] }) };
     }
 
@@ -228,7 +229,7 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
         var normalized = string.IsNullOrWhiteSpace(query) ? null : CatalogIndex.Normalize(query);
         var selected = (sort switch { "latest" => view.Latest, "added" => view.Added, _ => view.Names }).AsEnumerable()
             .Where(group => normalized is null || view.SearchNames[group.Key].Any(name => name.Contains(normalized, StringComparison.Ordinal)))
-            .Where(group => string.IsNullOrEmpty(media) || (group.Any(item => item.Title.IsSeries) ? "Series" : "Movie") == media)
+            .Where(group => string.IsNullOrEmpty(media) || CatalogTypes.Group(group) == media || (CatalogTypes.Group(group) == "Mixed" && group.Any(item => CatalogTypes.Kind(item.Title) == media)))
             .Where(group => string.IsNullOrWhiteSpace(genre) || group.Any(item => (item.Title.Genres ?? []).Contains(genre, StringComparer.OrdinalIgnoreCase)))
             .Where(group => group.Any(item => CatalogLanguages.Matches(item.Title.Versions, version)
                 && CatalogLanguages.Matches(item.Title.AudioLanguages, audioLanguage) && CatalogLanguages.Matches(item.Title.SubtitleLanguages, subtitleLanguage)));
