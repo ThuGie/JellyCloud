@@ -6,6 +6,8 @@ using MediaBrowser.Common.Extensions;
 using MediaBrowser.Common.Api;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Jellyfin.Data;
+using Jellyfin.Database.Implementations.Enums;
 
 namespace JellyCloud;
 
@@ -23,6 +25,22 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
         if (Plugin.Current?.Configuration is not { } config) return NotFound();
         var entry = index.Filter(config, null, null).FirstOrDefault(item => item.Id == id);
         if (entry is null) return NotFound();
+        var claim = User.FindFirst("Jellyfin-UserId") ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(claim?.Value, out var userId) || users.GetUserById(userId) is not { } user) return Unauthorized();
+        // Catalog access is available to every signed-in account. Grant only this
+        // plugin's channel so native item pages and playback use the same access.
+        await OpenLock.WaitAsync(ct);
+        try {
+            var allChannels = await channels.GetChannelsInternalAsync(new ChannelQuery());
+            var cloudChannel = allChannels.Items.FirstOrDefault(item => item.Name == "JellyCloud");
+            if (cloudChannel is null) return NotFound();
+            var enabled = user.GetPreferenceValues<string>(PreferenceKind.EnabledChannels);
+            if (!user.HasPermission(PermissionKind.EnableAllChannels) && !enabled.Any(value =>
+                Guid.TryParse(value, out var channelId) && channelId == cloudChannel.Id)) {
+                user.SetPreference(PreferenceKind.EnabledChannels, enabled.Append(cloudChannel.Id.ToString("N")).ToArray());
+                await users.UpdateUserAsync(user);
+            }
+        } finally { OpenLock.Release(); }
         try { await index.RememberAsync([await cloudstream.ClassifyAsync(config, entry.Title, ct)], ct); }
         catch (Exception error) when (CloudstreamProvider.IsExpected(error, ct)) { }
         var enriched = index.Filter(config, null, null).FirstOrDefault(item => item.Id == entry.Id)?.Title ?? entry.Title;
@@ -33,8 +51,6 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
             catch (Exception error) when (CloudstreamProvider.IsExpected(error, ct)) { }
             await index.RememberAsync([enriched with { JellyfinChecked = DateTimeOffset.UtcNow }], ct);
         }
-        var claim = User.FindFirst("Jellyfin-UserId") ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier);
-        if (!Guid.TryParse(claim?.Value, out var userId)) return Unauthorized();
         var available = await channels.GetChannelsInternalAsync(new ChannelQuery { UserId = userId });
         var channel = available.Items.FirstOrDefault(item => item.Name == "JellyCloud");
         if (channel is null) return Forbid();
