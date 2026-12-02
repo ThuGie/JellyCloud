@@ -49,9 +49,7 @@ public sealed class CatalogIndex : BackgroundService
             .OrderBy(item => item.Title.Name, StringComparer.OrdinalIgnoreCase);
     }
 
-    internal static string Normalize(string value) => string.Concat(value.Normalize(System.Text.NormalizationForm.FormD)
-        .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
-        .Where(char.IsLetterOrDigit)).ToUpperInvariant();
+    internal static string Normalize(string value) => CatalogIdentity.Normalize(value);
 
     internal async Task RememberAsync(IEnumerable<CloudstreamTitle> titles, CancellationToken ct, bool persist = true)
     {
@@ -72,6 +70,7 @@ public sealed class CatalogIndex : BackgroundService
                 Versions = merged.Versions ?? previous.Title.Versions,
                 AudioLanguages = merged.AudioLanguages ?? previous.Title.AudioLanguages,
                 SubtitleLanguages = merged.SubtitleLanguages ?? previous.Title.SubtitleLanguages };
+            merged = merged with { Ids = CatalogIdentity.ValidIds(merged.Ids) };
             discovered[id] = new(id, merged, previous?.Seen ?? DateTimeOffset.UtcNow);
             Interlocked.Increment(ref revision);
         }

@@ -146,7 +146,7 @@ public sealed partial class CloudstreamProvider(CloudstreamEngine engine, Micros
             Poster = CatalogIdentity.Image(CloudstreamJson.Text(detail, "posterUrl")) ?? title.Poster,
             Genres = CatalogIdentity.Genres(CloudstreamJson.Property(detail, "tags")),
             Overview = CloudstreamJson.Text(detail, "plot") ?? title.Overview,
-            Ids = ids.Count > 0 ? ids : CatalogTypes.Kind(type) == CatalogTypes.Kind(title.Type) ? title.Ids : null,
+            Ids = CatalogIdentity.ValidIds(ids.Count > 0 ? ids : CatalogTypes.Kind(type) == CatalogTypes.Kind(title.Type) ? title.Ids : null),
             JellyfinChecked = CatalogTypes.Kind(type) == CatalogTypes.Kind(title.Type) ? title.JellyfinChecked : null,
             MetadataChecked = DateTimeOffset.UtcNow,
             ClassificationVersion = 1, ReportedType = declared, HasMovieVersions = CatalogTypes.Kind(type) == "Movie" && hasEpisodes,

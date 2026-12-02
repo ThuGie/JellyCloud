@@ -5,6 +5,27 @@ namespace JellyCloud;
 
 internal static class CatalogIdentity
 {
+    internal static string Normalize(string value) => string.Concat(value.Normalize(System.Text.NormalizationForm.FormD)
+        .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
+        .Where(char.IsLetterOrDigit)).ToUpperInvariant();
+
+    internal static Dictionary<string, string> ValidIds(Dictionary<string, string>? ids)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in ids ?? []) {
+            var key = id.Key.ToLowerInvariant(); var value = id.Value?.Trim();
+            if (string.IsNullOrWhiteSpace(value)) continue;
+            if (key == "imdb") {
+                if (!Regex.IsMatch(value, @"^tt[0-9]{7,10}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) continue;
+                value = value.ToLowerInvariant();
+            } else if (key is "tmdb" or "tvdb" or "mal" or "anilist" or "kitsu" or "anidb" or "simkl") {
+                if (!long.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number) || number <= 0) continue;
+                value = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            result[key] = value;
+        }
+        return result;
+    }
     private static readonly string[] KnownGenres = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "History", "Horror", "Music", "Mystery", "Romance", "Science Fiction", "Thriller", "War", "Western", "Sport"];
 
     internal static string[] Genres(JsonElement tags) => tags.ValueKind != JsonValueKind.Array ? [] : tags.EnumerateArray()
@@ -34,9 +55,21 @@ internal static class CatalogIdentity
     {
         var items = entries.Where(item => item.Title is { Name.Length: > 0, Url.Length: > 0 }).ToArray();
         var parent = Enumerable.Range(0, items.Length).ToArray();
+        var componentIds = items.Select(item => ValidIds(item.Title.Ids)
+            .Where(id => id.Key is "imdb" or "tmdb" or "tvdb" or "mal" or "anilist" or "kitsu" or "anidb" or "simkl")
+            .ToDictionary(id => id.Key, id => id.Value, StringComparer.OrdinalIgnoreCase)).ToArray();
+        for (var i = 0; i < items.Length; i++)
+            if (componentIds[i].TryGetValue("tmdb", out var tmdb)) componentIds[i]["tmdb"] = (items[i].Title.IsSeries ? "tv:" : "movie:") + tmdb;
         int Root(int i) { while (parent[i] != i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; }
-        void Join(int a, int b) { parent[Root(a)] = Root(b); }
-        foreach (var names in Enumerable.Range(0, items.Length).GroupBy(i => CatalogIndex.Normalize(CleanName(items[i].Title.Name))))
+        void Join(int a, int b) {
+            a = Root(a); b = Root(b); if (a == b) return;
+            // Check the whole component, not only one pair: an alias with a
+            // missing ID must not bridge two conflicting identities.
+            if (componentIds[a].Any(id => componentIds[b].TryGetValue(id.Key, out var value) && value != id.Value)) return;
+            parent[b] = a;
+            foreach (var id in componentIds[b]) componentIds[a].TryAdd(id.Key, id.Value);
+        }
+        foreach (var names in Enumerable.Range(0, items.Length).GroupBy(i => Normalize(CleanName(items[i].Title.Name))))
         {
             var years = names.Select(i => Year(items[i])).OfType<int>().Distinct().ToArray();
             foreach (var versions in names.GroupBy(i => years.Length == 1 ? years[0] : Year(items[i])))
@@ -44,8 +77,6 @@ internal static class CatalogIdentity
                 var first = versions.First();
                 foreach (var next in versions.Skip(1))
                 {
-                    var left = items[first].Title.Ids; var right = items[next].Title.Ids;
-                    if (left is not null && right is not null && left.Any(id => right.TryGetValue(id.Key, out var value) && value != id.Value)) continue;
                     Join(first, next);
                 }
             }
@@ -54,7 +85,7 @@ internal static class CatalogIdentity
         for (var i = 0; i < items.Length; i++)
         {
             var title = items[i].Title;
-            foreach (var id in title.Ids ?? [])
+            foreach (var id in ValidIds(title.Ids))
             {
                 if (!new[] { "imdb", "tmdb", "anilist", "mal", "kitsu" }.Contains(id.Key.ToLowerInvariant()) || string.IsNullOrWhiteSpace(id.Value)) continue;
                 var key = id.Key + ":" + (id.Key.Equals("tmdb", StringComparison.OrdinalIgnoreCase) ? (title.IsSeries ? "tv:" : "movie:") : "") + id.Value;
@@ -62,13 +93,12 @@ internal static class CatalogIdentity
             }
             // Unknown parenthetical text is ignored only with matching artwork, never on title alone.
             var plain = Regex.Replace(CleanName(title.Name), @"\s*[\[(][^\])\d]{1,80}[\])]\s*$", "");
-            if (CatalogIndex.Normalize(plain).Length >= 8 && Uri.TryCreate(title.Poster, UriKind.Absolute, out var poster))
+            if (Normalize(plain).Length >= 8 && Uri.TryCreate(title.Poster, UriKind.Absolute, out var poster))
             {
                 var artwork = poster.Host.EndsWith("tmdb.org", StringComparison.OrdinalIgnoreCase) ? Path.GetFileName(poster.AbsolutePath) : poster.GetLeftPart(UriPartial.Path);
-                var key = "poster:" + artwork + ":" + CatalogIndex.Normalize(plain) + ":" + Year(items[i]);
+                var key = "poster:" + artwork + ":" + Normalize(plain) + ":" + Year(items[i]);
                 if (identities.TryGetValue(key, out var other)) {
-                    var left = title.Ids; var right = items[other].Title.Ids;
-                    if (left is null || right is null || !left.Any(id => right.TryGetValue(id.Key, out var value) && value != id.Value)) Join(i, other);
+                    Join(i, other);
                 } else identities[key] = i;
             }
         }

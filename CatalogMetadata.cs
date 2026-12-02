@@ -14,6 +14,7 @@ public sealed class CatalogMetadata(IProviderManager providers, ILibraryManager 
     private async Task<CloudstreamTitle> EnrichAsync<T, TInfo>(CloudstreamTitle title, CancellationToken ct)
         where T : BaseItem, IHasLookupInfo<TInfo>, new() where TInfo : ItemLookupInfo, new()
     {
+        title = title with { Ids = CatalogIdentity.ValidIds(title.Ids) };
         var template = new T { Name = CatalogIdentity.CleanName(title.Name) };
         var options = library.GetLibraryOptions(template);
         var lookup = new TInfo { Name = template.Name, Year = title.Year,

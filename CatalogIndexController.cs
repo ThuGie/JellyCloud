@@ -139,6 +139,8 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
             selected.Overview = string.IsNullOrWhiteSpace(metadata.Overview) ? selected.Overview : metadata.Overview;
             selected.ProductionYear = metadata.Year ?? selected.ProductionYear;
             if (metadata.Genres is { Length: > 0 }) selected.Genres = metadata.Genres;
+            var validExistingIds = CatalogIdentity.ValidIds(selected.ProviderIds);
+            foreach (var key in selected.ProviderIds.Keys.Where(key => !validExistingIds.ContainsKey(key)).ToArray()) selected.ProviderIds.Remove(key);
             if (metadata.Ids is not null) foreach (var external in metadata.Ids) {
                 var canonical = CatalogIdentity.ProviderKey(external.Key);
                 selected.ProviderIds.Remove(external.Key);
@@ -179,10 +181,12 @@ public sealed class CatalogIndexController(CatalogIndex index, CloudstreamProvid
             overview = sources.Select(item => item.Title.Overview).FirstOrDefault(text => !string.IsNullOrWhiteSpace(text)),
             genres = sources.SelectMany(item => item.Title.Genres ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToArray(),
             provider = string.Join(", ", sources.Select(item => item.Title.Provider).Distinct()),
+            providerCount = sources.Select(item => item.Title.Package + "\n" + item.Title.Provider).Distinct().Count(),
             versions = sources.SelectMany(item => item.Title.Versions ?? []).Distinct().ToArray(),
             audioLanguages = sources.SelectMany(item => item.Title.AudioLanguages ?? []).Distinct().Order().ToArray(),
             subtitleLanguages = sources.SelectMany(item => item.Title.SubtitleLanguages ?? []).Distinct().Order().ToArray(),
             sources = sources.Select(item => new { id = item.Id, provider = item.Title.Provider, package = item.Title.Package,
+                name = CatalogIdentity.CleanName(item.Title.Name), year = item.Title.Year,
                 type = CatalogTypes.Kind(item.Title), reportedType = item.Title.ReportedType, verified = item.Title.ClassificationVersion > 0, hasMovieVersions = item.Title.HasMovieVersions,
                 versions = item.Title.Versions ?? [], audioLanguages = item.Title.AudioLanguages ?? [], subtitleLanguages = item.Title.SubtitleLanguages ?? [] }) };
     }
