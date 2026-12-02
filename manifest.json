@@ -8,6 +8,14 @@
     "category": "Channels",
     "versions": [
       {
+        "version": "0.1.0.37",
+        "changelog": "Automated build from 94f7049a85de.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/ThuGie/JellyCloud/releases/download/v0.1.0.37/JellyCloud-0.1.0.37.zip",
+        "checksum": "12ebbeac92120e0bad281609b376be89",
+        "timestamp": "2026-12-02T21:14:10Z"
+      },
+      {
         "version": "0.1.0.36",
         "changelog": "Automated build from 5207617f93ac.",
         "targetAbi": "12.4.0.0",
