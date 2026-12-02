@@ -65,7 +65,13 @@ public sealed class StockCatalogWeb(ILogger<StockCatalogWeb> logger) : IHostedSe
         var end = html.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
         if (end < 0) return html;
         var version = typeof(Plugin).Assembly.GetName().Version!.ToString();
-        return html.Insert(end, $"<script data-jellycloud-catalog defer src=\"../JellyCloud/Web/{version}/catalog.js\"></script>");
+        html = html.Insert(end, $"<script data-jellycloud-catalog defer src=\"../JellyCloud/Web/{version}/catalog.js\"></script>");
+        var head = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
+        if (head < 0) return html;
+        // Hide the previous home/catalog before deferred theme scripts render it.
+        // Only this route is affected; the native header remains available.
+        return html.Insert(head, "<style>html[data-jellycloud-catalog] .jn-root .jn-content,html[data-jellycloud-catalog] #indexPage{visibility:hidden!important}</style>"
+            + "<script data-jellycloud-bootstrap>(function(){function s(){var h=location.hash.split('?'),p=new URLSearchParams(h[1]);document.documentElement.toggleAttribute('data-jellycloud-catalog',h[0]==='#/home'&&(p.get('jellycloud')==='catalog'||p.get('jellynet')==='cloud'));}s();addEventListener('hashchange',s);addEventListener('popstate',s);})();</script>");
     }
 }
 
