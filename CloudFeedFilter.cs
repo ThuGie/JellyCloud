@@ -6,6 +6,9 @@ using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Hosting;
+using Microsoft.AspNetCore.Mvc;
+using MediaBrowser.Model.Dto;
+using MediaBrowser.Model.Querying;
 
 namespace JellyCloud;
 
@@ -31,8 +34,17 @@ public sealed class CloudFeedFilter(ILibraryManager library) : IAsyncActionFilte
             var item = library.GetItemById(id);
             if (item is Channel || item?.ChannelId != Guid.Empty && item?.ChannelId is not null) { await next(); return; }
         }
+        // BaseItem's static binding can be assigned again by core startup.
+        BaseItem.LibraryManager = library is CloudFeedLibraryProxy ? library : CloudFeedLibraryProxy.Wrap(library, false);
         var previous = LocalFeed.Value; LocalFeed.Value = true;
-        try { await next(); } finally { LocalFeed.Value = previous; }
+        try {
+            var result = await next();
+            if (result.Result is ObjectResult { Value: QueryResult<BaseItemDto> page }) {
+                var visible = page.Items.Where(item => item.SourceType != "Channel").ToArray();
+                page.TotalRecordCount = Math.Max(0, page.TotalRecordCount - (page.Items.Count - visible.Length)); page.Items = visible;
+            } else if (result.Result is ObjectResult { Value: IEnumerable<BaseItemDto> items })
+                result.Result = new ObjectResult(items.Where(item => item.SourceType != "Channel").ToArray());
+        } finally { LocalFeed.Value = previous; }
     }
 }
 
@@ -54,7 +66,11 @@ public class CloudFeedLibraryProxy : DispatchProxy, IDisposable
         if (CloudFeedFilter.LocalFeed.Value && args is not null)
             foreach (var query in args.OfType<InternalItemsQuery>())
                 if (query.SourceTypes.Length == 0 && query.ChannelIds.Count == 0 && query.ItemIds.Length == 0)
+                {
                     query.SourceTypes = [SourceType.Library];
+                    if (query.TopParentIds.Length == 0 && query.ParentId == Guid.Empty)
+                        query.TopParentIds = target.GetVirtualFolders().Select(folder => Guid.TryParse(folder.ItemId, out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).ToArray();
+                }
         try { return method!.Invoke(target, args); }
         catch (TargetInvocationException error) when (error.InnerException is not null) {
             ExceptionDispatchInfo.Capture(error.InnerException).Throw(); throw;
