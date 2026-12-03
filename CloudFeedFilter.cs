@@ -67,11 +67,11 @@ public class CloudFeedLibraryProxy : DispatchProxy, IDisposable
             foreach (var query in args.OfType<InternalItemsQuery>())
                 if (query.SourceTypes.Length == 0 && query.ChannelIds.Count == 0 && query.ItemIds.Length == 0)
                 {
-                    query.SourceTypes = [SourceType.Library];
+                    // Scope by physical media folders, not virtual collection IDs.
                     if (query.TopParentIds.Length == 0 && query.ParentId == Guid.Empty)
                     {
                         CloudFeedFilter.LocalFeed.Value = false;
-                        try { query.TopParentIds = target.GetVirtualFolders().Select(folder => Guid.TryParse(folder.ItemId, out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).ToArray(); }
+                        try { query.TopParentIds = target.GetVirtualFolders().Select(folder => Guid.TryParse(folder.ItemId, out var id) ? target.GetItemById(id) as CollectionFolder : null).OfType<CollectionFolder>().SelectMany(folder => folder.GetPhysicalFolders()).Select(folder => folder.Id).Distinct().ToArray(); }
                         finally { CloudFeedFilter.LocalFeed.Value = true; }
                     }
                 }
