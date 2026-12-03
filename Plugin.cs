@@ -35,6 +35,8 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
 {
     public void RegisterServices(IServiceCollection services, IServerApplicationHost applicationHost)
     {
+        services.AddSingleton<CloudFeedFilter>();
+        services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options => options.Filters.AddService<CloudFeedFilter>());
         services.AddHostedService<StockCatalogWeb>();
         services.AddSingleton<CloudstreamEngine>();
         services.AddSingleton<CloudstreamProvider>();
