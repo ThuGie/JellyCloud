@@ -71,7 +71,7 @@ public class CloudFeedLibraryProxy : DispatchProxy, IDisposable
                     if (query.TopParentIds.Length == 0 && query.ParentId == Guid.Empty)
                     {
                         CloudFeedFilter.LocalFeed.Value = false;
-                        try { query.TopParentIds = target.GetVirtualFolders().Select(folder => Guid.TryParse(folder.ItemId, out var id) ? target.GetItemById(id) as CollectionFolder : null).OfType<CollectionFolder>().SelectMany(folder => folder.GetPhysicalFolders()).Select(folder => folder.Id).Distinct().ToArray(); }
+                        try { query.TopParentIds = target.GetVirtualFolders().Select(folder => Guid.TryParse(folder.ItemId, out var id) ? target.GetItemById(id) as CollectionFolder : null).OfType<CollectionFolder>().Where(folder => query.User is null || folder.IsVisible(query.User, false)).SelectMany(folder => folder.GetPhysicalFolders()).Select(folder => folder.Id).Distinct().ToArray(); }
                         finally { CloudFeedFilter.LocalFeed.Value = true; }
                     }
                 }
