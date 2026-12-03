@@ -35,7 +35,17 @@ public sealed class ServiceRegistrator : IPluginServiceRegistrator
 {
     public void RegisterServices(IServiceCollection services, IServerApplicationHost applicationHost)
     {
+        var library = services.LastOrDefault(service => service.ServiceType == typeof(MediaBrowser.Controller.Library.ILibraryManager));
+        if (library is not null) {
+            services.Remove(library);
+            services.Add(new ServiceDescriptor(library.ServiceType, provider => {
+                var target = library.ImplementationInstance ?? library.ImplementationFactory?.Invoke(provider)
+                    ?? ActivatorUtilities.CreateInstance(provider, library.ImplementationType!);
+                return CloudFeedLibraryProxy.Wrap((MediaBrowser.Controller.Library.ILibraryManager)target, library.ImplementationType is not null);
+            }, library.Lifetime));
+        }
         services.AddSingleton<CloudFeedFilter>();
+        services.AddHostedService<CloudFeedBinding>();
         services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options => options.Filters.AddService<CloudFeedFilter>());
         services.AddHostedService<StockCatalogWeb>();
         services.AddSingleton<CloudstreamEngine>();
